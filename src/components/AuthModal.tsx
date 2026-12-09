@@ -104,6 +104,9 @@ export function AuthModal({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [receiptUploadedOk, setReceiptUploadedOk] = useState(false);
+  const [demoGateRole, setDemoGateRole] = useState<UserRole | null>(null);
+  const [demoPasswordInput, setDemoPasswordInput] = useState('');
+  const [demoPasswordError, setDemoPasswordError] = useState<string | null>(null);
 
   const verifyInviteCode = async (code: string) => {
     const trimmed = code.trim().toUpperCase();
@@ -164,6 +167,9 @@ export function AuthModal({
     setStudentWizardStep(1);
     setCreatedOrder(null);
     setReceiptUploadedOk(false);
+    setDemoGateRole(null);
+    setDemoPasswordInput('');
+    setDemoPasswordError(null);
     if (initialInviteCode) {
       setInviteCodeInput(initialInviteCode.trim().toUpperCase());
       setRole('student');
@@ -477,6 +483,31 @@ export function AuthModal({
     } finally {
       setLoading(false);
     }
+  };
+
+  const openDemoPasswordGate = (demoRole: UserRole) => {
+    setError(null);
+    setDemoGateRole(demoRole);
+    setDemoPasswordInput('');
+    setDemoPasswordError(null);
+  };
+
+  const closeDemoPasswordGate = () => {
+    setDemoGateRole(null);
+    setDemoPasswordInput('');
+    setDemoPasswordError(null);
+  };
+
+  const handleDemoPasswordSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!demoGateRole) return;
+    if (demoPasswordInput === '123456') {
+      const targetRole = demoGateRole;
+      closeDemoPasswordGate();
+      handleDemoLogin(targetRole);
+      return;
+    }
+    setDemoPasswordError('Hatalı şifre. Lütfen tekrar deneyin.');
   };
 
   const handleDemoLogin = (demoRole: UserRole) => {
@@ -1200,7 +1231,7 @@ export function AuthModal({
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => handleDemoLogin('student')}
+                  onClick={() => openDemoPasswordGate('student')}
                   disabled={loading}
                   className="py-2 px-3 rounded-xl bg-[#F9FAFB] hover:bg-[#F3F4F6] text-[#111827] border border-[#E5E7EB] font-semibold text-xs transition flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
@@ -1209,7 +1240,7 @@ export function AuthModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleDemoLogin('coach')}
+                  onClick={() => openDemoPasswordGate('coach')}
                   disabled={loading}
                   className="py-2 px-3 rounded-xl bg-[#F9FAFB] hover:bg-[#F3F4F6] text-[#111827] border border-[#E5E7EB] font-semibold text-xs transition flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
@@ -1221,6 +1252,89 @@ export function AuthModal({
           )}
         </div>
       </div>
+
+      {demoGateRole && (
+        <div
+          className="fixed inset-0 z-[110] bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="demo-password-modal-title"
+          onClick={closeDemoPasswordGate}
+        >
+          <div
+            className="w-full max-w-sm bg-white border border-[#E5E7EB] rounded-2xl shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-[#E5E7EB] flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-[#ECFDF5] border border-[#A7F3D0] flex items-center justify-center">
+                  <Lock className="w-4 h-4 text-[#0F766E]" />
+                </div>
+                <div>
+                  <h3
+                    id="demo-password-modal-title"
+                    className="text-sm font-bold text-[#111827]"
+                  >
+                    {demoGateRole === 'coach' ? 'Demo Koç Girişi' : 'Demo Öğrenci Girişi'}
+                  </h3>
+                  <p className="text-[11px] text-[#6B7280]">
+                    Devam etmek için demo şifresini doğrulayın
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeDemoPasswordGate}
+                aria-label="Kapat"
+                className="p-1.5 rounded-lg text-[#6B7280] hover:text-[#111827] hover:bg-[#F3F4F6] transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleDemoPasswordSubmit} className="p-5 space-y-4">
+              <div>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-[#9CA3AF] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="password"
+                    value={demoPasswordInput}
+                    onChange={(e) => {
+                      setDemoPasswordInput(e.target.value);
+                      if (demoPasswordError) setDemoPasswordError(null);
+                    }}
+                    placeholder="Demo şifresini girin"
+                    autoFocus
+                    autoComplete="off"
+                    className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] text-sm text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none focus:bg-white focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/15 transition"
+                  />
+                </div>
+                {demoPasswordError && (
+                  <p className="mt-2 text-xs font-medium text-[#DC2626]" role="alert">
+                    {demoPasswordError}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={closeDemoPasswordGate}
+                  className="px-4 py-2 rounded-xl bg-[#F9FAFB] hover:bg-[#F3F4F6] text-[#374151] border border-[#E5E7EB] text-xs font-semibold transition"
+                >
+                  İptal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D655E] text-white text-xs font-semibold transition"
+                >
+                  Giriş Yap
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
