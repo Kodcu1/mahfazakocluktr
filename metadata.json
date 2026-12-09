@@ -1,0 +1,6 @@
+{
+  "name": "Mahfaza.co 2.0",
+  "description": "Türkiye'nin En Güçlü Akademik Koçluk ve Öğrenci Ekosistemi",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

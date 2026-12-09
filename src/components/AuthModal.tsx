@@ -1,0 +1,1226 @@
+import { useState, useEffect } from 'react';
+import {
+  X,
+  Mail,
+  Lock,
+  User,
+  ArrowRight,
+  GraduationCap,
+  Compass,
+  Phone,
+  Building2,
+  BookOpen,
+  Eye,
+  EyeOff,
+  CheckCircle2,
+  Key,
+  AlertTriangle,
+  Landmark,
+  Copy,
+  Check,
+  ArrowLeft,
+  Sparkles,
+} from 'lucide-react';
+import { supabase } from '../lib/supabase';
+import {
+  CommercialAddonId,
+  CommercialBasePlanId,
+  CommercialBillingTerm,
+  CommercialServiceCatalog,
+  PaymentRequest,
+  PaymentSettings,
+  UserRole,
+} from '../types';
+import {
+  calculateCommercialQuote,
+  DEFAULT_COMMERCIAL_SERVICE_CATALOG,
+  normalizeCommercialServiceCatalog,
+} from '../config/commercialCatalog';
+import { formatPlanPrice } from '../services/featureGate';
+import {
+  ALLOWED_RECEIPT_MIMES,
+  createModularHavaleOrder,
+  DEFAULT_PAYMENT_SETTINGS,
+  MAX_RECEIPT_BYTES,
+  uploadPaymentReceiptFile,
+} from '../services/commercialService';
+
+interface AuthModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  initialMode?: 'login' | 'register';
+  initialInviteCode?: string | null;
+  onLoginSuccess: (user: any, role?: UserRole) => void;
+  onQuickDemo?: (role: UserRole) => void;
+}
+
+export function AuthModal({
+  isOpen,
+  onClose,
+  initialMode = 'login',
+  initialInviteCode = null,
+  onLoginSuccess,
+  onQuickDemo,
+}: AuthModalProps) {
+  const [mode, setMode] = useState<'login' | 'register'>(initialMode);
+  const [role, setRole] = useState<UserRole>('student');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [fullName, setFullName] = useState('');
+  const [examType, setExamType] = useState<'YKS' | 'LGS' | 'KPSS'>('YKS');
+  const [phone, setPhone] = useState('');
+  const [specialtyBranch, setSpecialtyBranch] = useState('');
+  const [institution, setInstitution] = useState('');
+  const [kvkkAccepted, setKvkkAccepted] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+
+  const [inviteCodeInput, setInviteCodeInput] = useState('');
+  const [verifiedCoachName, setVerifiedCoachName] = useState<string | null>(null);
+  const [verifyingInvite, setVerifyingInvite] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [matchNotice, setMatchNotice] = useState<{
+    ok: boolean;
+    error?: string;
+  } | null>(null);
+  const [pendingSessionUser, setPendingSessionUser] = useState<{
+    user: any;
+    role: UserRole;
+    hasSession: boolean;
+  } | null>(null);
+
+  // 3-Step Student Registration Wizard State
+  const [studentWizardStep, setStudentWizardStep] = useState<1 | 2 | 3>(1);
+  const [catalog, setCatalog] = useState<CommercialServiceCatalog>(DEFAULT_COMMERCIAL_SERVICE_CATALOG);
+  const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(DEFAULT_PAYMENT_SETTINGS);
+  const [selectedPlanOption, setSelectedPlanOption] = useState<'free' | CommercialBasePlanId>('free');
+  const [wizardMockAddon, setWizardMockAddon] = useState(false);
+  const [wizardTutoringTier, setWizardTutoringTier] = useState<'none' | 'tutoring_4x50' | 'tutoring_8x50'>('none');
+  const [wizardBillingTerm, setWizardBillingTerm] = useState<CommercialBillingTerm>('3m');
+  const [wizardNote, setWizardNote] = useState('');
+  const [createdOrder, setCreatedOrder] = useState<PaymentRequest | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const [receiptUploadedOk, setReceiptUploadedOk] = useState(false);
+
+  const verifyInviteCode = async (code: string) => {
+    const trimmed = code.trim().toUpperCase();
+    if (!trimmed) {
+      setVerifiedCoachName(null);
+      setInviteError(null);
+      return;
+    }
+    setVerifyingInvite(true);
+    setInviteError(null);
+    try {
+      const { data, error: rpcErr } = await supabase.rpc('verify_coach_invite_code', {
+        p_code: trimmed,
+      });
+
+      if (!rpcErr && data) {
+        const res = data as any;
+        if (res.valid) {
+          setVerifiedCoachName(res.coach_name || 'Akademik Koç');
+          setInviteError(null);
+          return;
+        } else {
+          setVerifiedCoachName(null);
+          setInviteError(res.message || 'Geçersiz veya bulunamadı.');
+          return;
+        }
+      }
+
+      // Graceful fallback to table select if RPC not installed yet
+      const { data: tableData, error: tableErr } = await supabase
+        .from('coach_invitations')
+        .select('coach_id, profiles(full_name)')
+        .eq('invite_code', trimmed)
+        .maybeSingle();
+
+      if (!tableErr && tableData) {
+        const coachName = (tableData as any)?.profiles?.full_name || 'Akademik Koç';
+        setVerifiedCoachName(coachName);
+        setInviteError(null);
+      } else {
+        setVerifiedCoachName(null);
+        setInviteError('Geçersiz veya bulunamadı.');
+      }
+    } catch {
+      setVerifiedCoachName(null);
+      setInviteError('Geçersiz veya bulunamadı.');
+    } finally {
+      setVerifyingInvite(false);
+    }
+  };
+
+  useEffect(() => {
+    setMode(initialMode);
+    setError(null);
+    setInfoMsg(null);
+    setMatchNotice(null);
+    setPendingSessionUser(null);
+    setStudentWizardStep(1);
+    setCreatedOrder(null);
+    setReceiptUploadedOk(false);
+    if (initialInviteCode) {
+      setInviteCodeInput(initialInviteCode.trim().toUpperCase());
+      setRole('student');
+      verifyInviteCode(initialInviteCode.trim().toUpperCase());
+    }
+  }, [initialMode, isOpen, initialInviteCode]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    void (async () => {
+      try {
+        const resp = await fetch('/api/commercial/catalog');
+        if (resp.ok) {
+          const json = (await resp.json()) as { ok?: boolean; catalog?: CommercialServiceCatalog };
+          if (active && json.ok && json.catalog) {
+            setCatalog(normalizeCommercialServiceCatalog(json.catalog));
+          }
+        }
+      } catch {
+        // default catalog kept
+      }
+      try {
+        const { data } = await supabase.from('payment_settings').select('*').eq('id', 1).maybeSingle();
+        if (active && data) {
+          setPaymentSettings(data as PaymentSettings);
+        }
+      } catch {
+        // ignore if RLS blocks unauthenticated read
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
+
+  const handleProceedAfterMatchNotice = () => {
+    if (pendingSessionUser) {
+      if (pendingSessionUser.hasSession) {
+        onLoginSuccess(pendingSessionUser.user, pendingSessionUser.role);
+        onClose();
+      } else {
+        setMode('login');
+        setInfoMsg('Kaydınız tamamlandı, doğrudan giriş yapabilirsiniz.');
+        setMatchNotice(null);
+        setPendingSessionUser(null);
+      }
+    } else {
+      onClose();
+    }
+  };
+
+  const handleCloseModal = () => {
+    if (pendingSessionUser && pendingSessionUser.hasSession) {
+      onLoginSuccess(pendingSessionUser.user, pendingSessionUser.role);
+      setPendingSessionUser(null);
+      setMatchNotice(null);
+    }
+    onClose();
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        handleCloseModal();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, pendingSessionUser]);
+
+  if (!isOpen) return null;
+
+  const wizardAddonIds: CommercialAddonId[] = (() => {
+    const list: CommercialAddonId[] = [];
+    if (wizardMockAddon && selectedPlanOption === 'coaching_base') {
+      list.push('mock_club_addon');
+    }
+    if (wizardTutoringTier !== 'none') {
+      list.push(wizardTutoringTier);
+    }
+    return list;
+  })();
+
+  const wizardQuote =
+    selectedPlanOption === 'free'
+      ? null
+      : calculateCommercialQuote({
+          catalog,
+          basePlanId: selectedPlanOption,
+          addonIds: wizardAddonIds,
+          billingTerm: wizardBillingTerm,
+          examType,
+        });
+
+  const handleCopyText = (val: string, key: string) => {
+    if (!val) return;
+    navigator.clipboard?.writeText(val);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 1600);
+  };
+
+  const handleUploadWizardReceipt = async (file: File | undefined) => {
+    if (!file || !createdOrder || !pendingSessionUser?.user?.id) return;
+    setError(null);
+    if (!ALLOWED_RECEIPT_MIMES.includes(file.type)) {
+      setError('Yalnızca PDF, JPG veya PNG formatında dekont yükleyebilirsiniz.');
+      return;
+    }
+    if (file.size > MAX_RECEIPT_BYTES) {
+      setError('Dekont dosyası en fazla 10 MB olabilir.');
+      return;
+    }
+    setUploadingReceipt(true);
+    const res = await uploadPaymentReceiptFile({
+      userId: pendingSessionUser.user.id,
+      userName: fullName.trim() || pendingSessionUser.user.email || 'Öğrenci',
+      requestId: createdOrder.id,
+      referenceCode: createdOrder.reference_code,
+      file,
+    });
+    setUploadingReceipt(false);
+    if (!res.ok) {
+      setError(res.error || 'Dekont yüklenemedi. Panele geçip Paketlerimden tekrar deneyebilirsiniz.');
+      return;
+    }
+    setReceiptUploadedOk(true);
+    if (res.updatedRequest) {
+      setCreatedOrder(res.updatedRequest);
+    }
+  };
+
+  const handleStudentStep1Continue = () => {
+    setError(null);
+    if (!fullName.trim()) {
+      setError('Lütfen Ad Soyad bilginizi giriniz.');
+      return;
+    }
+    if (!email.trim()) {
+      setError('Lütfen e-posta adresinizi giriniz.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Şifreniz en az 6 karakter olmalıdır.');
+      return;
+    }
+    if (!kvkkAccepted) {
+      setError('Devam etmek için KVKK Aydınlatma Metni ve Kullanım Koşullarını onaylamanız gerekir.');
+      return;
+    }
+    setStudentWizardStep(2);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setInfoMsg(null);
+    setMatchNotice(null);
+
+    if (mode === 'register' && role === 'student' && studentWizardStep === 1) {
+      handleStudentStep1Continue();
+      return;
+    }
+
+    if (mode === 'register' && !kvkkAccepted) {
+      setError('Devam etmek için KVKK Aydınlatma Metni ve Kullanım Koşullarını onaylamanız gerekir.');
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      if (mode === 'login') {
+        const { data, error: err } = await supabase.auth.signInWithPassword({
+          email,
+          password,
+        });
+        if (err) throw err;
+        const resolvedRole: UserRole =
+          data.user?.user_metadata?.role === 'coach' ? 'coach' : 'student';
+        onLoginSuccess(data.user, resolvedRole);
+        onClose();
+      } else {
+        const signUpData =
+          role === 'coach'
+            ? {
+                full_name: fullName.trim(),
+                role: 'coach' as const,
+                phone: phone.trim(),
+                specialty_branch: specialtyBranch.trim(),
+                institution: institution.trim(),
+              }
+            : {
+                full_name: fullName.trim(),
+                exam_type: examType,
+                role: 'student' as const,
+              };
+
+        const { data, error: err } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            data: signUpData,
+          },
+        });
+        if (err) throw err;
+
+        const authUser = data.user;
+        const hasSession = !!data.session;
+
+        // Clean URL invite parameter
+        try {
+          window.history.replaceState({}, document.title, window.location.pathname);
+        } catch {
+          // ignore if history API unavailable
+        }
+
+        if (authUser) {
+          let matchFailureError: string | null = null;
+
+          if (role === 'student' && inviteCodeInput.trim()) {
+            try {
+              const { data: matchData, error: matchRpcErr } = await supabase.rpc(
+                'confirm_student_coach_match',
+                {
+                  p_student_id: authUser.id,
+                  p_invite_code: inviteCodeInput.trim().toUpperCase(),
+                }
+              );
+
+              if (matchRpcErr) {
+                matchFailureError = matchRpcErr.message;
+              } else {
+                const res = matchData as any;
+                if (res && res.ok === false) {
+                  matchFailureError = res.error || 'Eşleşme tamamlanamadı.';
+                }
+              }
+            } catch (mErr: unknown) {
+              matchFailureError =
+                mErr instanceof Error ? mErr.message : 'Koç eşleşmesi gerçekleştirilemedi.';
+            }
+          }
+
+          // If student chose a paid modular track in Step 2, create the Havale/EFT order & move to Step 3
+          if (role === 'student' && selectedPlanOption !== 'free' && wizardQuote) {
+            if (hasSession) {
+              const orderRes = await createModularHavaleOrder({
+                userId: authUser.id,
+                userEmail: email.trim(),
+                userName: fullName.trim(),
+                basePlanId: selectedPlanOption,
+                addonIds: wizardAddonIds,
+                billingTerm: wizardBillingTerm,
+                examType,
+                userNote: wizardNote,
+                catalog,
+              });
+              if (orderRes.ok && orderRes.request) {
+                setCreatedOrder(orderRes.request);
+              } else if (!orderRes.ok) {
+                setInfoMsg(
+                  `Hesabınız oluşturuldu ancak sipariş kaydı başlatılamadı (${orderRes.error}). Panele girip Paketlerim üzerinden Havale/EFT talebi oluşturabilirsiniz.`
+                );
+              }
+            } else {
+              setInfoMsg(
+                'Hesabınız oluşturuldu. Giriş yaptıktan sonra Paketlerim sekmesinden seçtiğiniz kombinasyon için Havale/EFT talebini tamamlayabilirsiniz.'
+              );
+            }
+
+            setPendingSessionUser({
+              user: authUser,
+              role,
+              hasSession,
+            });
+            if (matchFailureError) {
+              setInfoMsg(
+                `Hesabınız oluşturuldu (Koç davet kodu notu: ${matchFailureError}). Aşağıdaki ödeme bilgilerini inceleyip panele geçebilirsiniz.`
+              );
+            }
+            setStudentWizardStep(3);
+            return;
+          }
+
+          if (matchFailureError) {
+            setMatchNotice({
+              ok: false,
+              error: matchFailureError,
+            });
+            setPendingSessionUser({
+              user: authUser,
+              role,
+              hasSession,
+            });
+            return;
+          }
+
+          if (hasSession) {
+            onLoginSuccess(authUser, role);
+            onClose();
+          } else {
+            setMode('login');
+            setInfoMsg('Kaydınız tamamlandı, doğrudan giriş yapabilirsiniz.');
+          }
+        }
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Kimlik doğrulama sırasında bir hata oluştu.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDemoLogin = (demoRole: UserRole) => {
+    setError(null);
+    if (onQuickDemo) {
+      onQuickDemo(demoRole);
+      onClose();
+      return;
+    }
+
+    setLoading(true);
+    setTimeout(() => {
+      if (demoRole === 'coach') {
+        onLoginSuccess(
+          {
+            id: 'demo-coach-01',
+            email: 'ahmet.koc@mahfaza.co',
+            isDemo: true,
+            user_metadata: {
+              full_name: 'Ahmet Hoca',
+              role: 'coach',
+            },
+          },
+          'coach'
+        );
+      } else {
+        onLoginSuccess(
+          {
+            id: 'demo-student-01',
+            email: 'zeynep.yilmaz@mahfaza.co',
+            isDemo: true,
+            user_metadata: {
+              full_name: 'Zeynep Yılmaz',
+              exam_type: 'YKS',
+              role: 'student',
+            },
+          },
+          'student'
+        );
+      }
+      setLoading(false);
+      onClose();
+    }, 100);
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={mode === 'login' ? 'Giriş Yap' : 'Ücretsiz Kayıt Ol'}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          handleCloseModal();
+        }
+      }}
+      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/45 backdrop-blur-xs p-3 sm:p-6 overflow-y-auto"
+    >
+      <div className="relative w-full max-w-md bg-white rounded-2xl shadow-xl border border-[#E5E7EB] my-auto max-h-[92dvh] flex flex-col overflow-hidden">
+        <div className="sticky top-0 z-10 bg-white px-6 pt-5 pb-4 border-b border-[#E5E7EB] shrink-0">
+          <button
+            type="button"
+            onClick={handleCloseModal}
+            aria-label="Kapat"
+            className="absolute top-4 right-4 w-8 h-8 rounded-lg bg-[#F9FAFB] hover:bg-[#F3F4F6] border border-[#E5E7EB] flex items-center justify-center transition text-[#6B7280] hover:text-[#111827] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+
+          <div className="font-extrabold text-sm tracking-tight text-[#111827]">
+            MAHFAZA<span className="text-[#0F766E]">.CO</span>
+          </div>
+
+          <h2 className="text-xl font-extrabold mt-2 text-[#111827]">
+            {matchNotice
+              ? 'Kayıt Tamamlandı'
+              : mode === 'login'
+              ? 'Giriş Yap'
+              : 'Ücretsiz Kayıt Ol'}
+          </h2>
+          <p className="text-[#6B7280] text-xs mt-1">
+            {matchNotice
+              ? 'Hesabınız oluşturuldu, koç eşleşme durumu aşağıda belirtilmiştir.'
+              : mode === 'login'
+              ? 'Öğrenci veya akademik koç hesabınıza erişin.'
+              : 'Rolünüze özel Free paket kayıt sonrası otomatik tanımlanır.'}
+          </p>
+
+          {!matchNotice && !(mode === 'register' && role === 'student' && studentWizardStep === 3) && (
+            <div className="mt-4 grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F3F4F6] border border-[#E5E7EB]">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setStudentWizardStep(1);
+                  setError(null);
+                }}
+                className={`py-2 rounded-lg text-xs font-semibold transition ${
+                  mode === 'login'
+                    ? 'bg-white text-[#111827] border border-[#E5E7EB]'
+                    : 'text-[#6B7280] hover:text-[#111827]'
+                }`}
+              >
+                Giriş Yap
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('register');
+                  setStudentWizardStep(1);
+                  setError(null);
+                }}
+                className={`py-2 rounded-lg text-xs font-semibold transition ${
+                  mode === 'register'
+                    ? 'bg-white text-[#111827] border border-[#E5E7EB]'
+                    : 'text-[#6B7280] hover:text-[#111827]'
+                }`}
+              >
+                Ücretsiz Kayıt Ol
+              </button>
+            </div>
+          )}
+
+          {mode === 'register' && role === 'student' && !matchNotice && (
+            <div className="mt-3 flex items-center gap-1.5 text-[10px] font-bold">
+              {([
+                { step: 1, label: '1. Hesap' },
+                { step: 2, label: '2. Paket Seçimi' },
+                { step: 3, label: '3. Havale / Onay' },
+              ] as const).map((s) => (
+                <div
+                  key={s.step}
+                  className={`flex-1 py-1 px-2 rounded-lg text-center border ${
+                    studentWizardStep === s.step
+                      ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                      : studentWizardStep > s.step
+                      ? 'bg-[#F0FDFA] text-[#0F766E] border-[#99F6E4]'
+                      : 'bg-[#F9FAFB] text-[#6B7280] border-[#E5E7EB]'
+                  }`}
+                >
+                  {s.label}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="p-6 space-y-4 overflow-y-auto flex-1">
+          {error && (
+            <div className="p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#DC2626] text-xs font-medium">
+              {error}
+            </div>
+          )}
+          {infoMsg && (
+            <div className="p-3 rounded-xl bg-[#F0FDFA] border border-[#99F6E4] text-[#0F766E] text-xs font-medium">
+              {infoMsg}
+            </div>
+          )}
+
+          {mode === 'register' && role === 'student' && studentWizardStep === 3 ? (
+            <div className="space-y-4 text-xs">
+              <div className="p-4 rounded-2xl bg-[#F0FDFA] border border-[#99F6E4] space-y-1.5">
+                <div className="flex items-center gap-2 font-extrabold text-sm text-[#0F766E]">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Hesabınız Oluşturuldu</span>
+                </div>
+                {createdOrder ? (
+                  <p className="text-[#111827] leading-relaxed">
+                    <strong>{createdOrder.reference_code}</strong> referans kodlu{' '}
+                    <strong>{formatPlanPrice(createdOrder.amount)}</strong> tutarındaki Havale/EFT
+                    talebiniz kaydedildi. Paketiniz dekont onayı sonrası aktifleşecektir.
+                  </p>
+                ) : (
+                  <p className="text-[#111827] leading-relaxed">
+                    Seçtiğiniz paket bilgileri kaydedildi. Paneldeki{' '}
+                    <strong>Paketlerim &amp; Yükseltme</strong> alanından Havale/EFT talebinizi
+                    tamamlayabilirsiniz.
+                  </p>
+                )}
+              </div>
+
+              {paymentSettings.iban && (
+                <div className="p-4 rounded-2xl bg-[#F9FAFB] border border-[#E5E7EB] space-y-2.5">
+                  <div className="flex items-center gap-2 font-bold text-[#111827]">
+                    <Landmark className="w-4 h-4 text-[#0F766E]" />
+                    <span>Resmi Havale / EFT Hesap Bilgileri</span>
+                  </div>
+                  <div className="text-[11px] text-[#6B7280]">
+                    <div>Banka: <strong className="text-[#111827]">{paymentSettings.bank_name}</strong></div>
+                    <div>Alıcı: <strong className="text-[#111827]">{paymentSettings.account_holder}</strong></div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-white border border-[#E5E7EB] flex items-center justify-between gap-2">
+                    <span className="font-mono font-bold text-[#111827] break-all">
+                      {paymentSettings.iban}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyText(paymentSettings.iban, 'wiz-iban')}
+                      className="px-2.5 py-1 rounded-lg bg-[#0F766E] text-white font-bold shrink-0 inline-flex items-center gap-1"
+                    >
+                      {copiedKey === 'wiz-iban' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      Kopyala
+                    </button>
+                  </div>
+                  {createdOrder && (
+                    <div className="p-2.5 rounded-xl bg-white border border-[#E5E7EB] flex items-center justify-between gap-2">
+                      <span>Açıklama Kodu: <strong className="font-mono">{createdOrder.reference_code}</strong></span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyText(createdOrder.reference_code, 'wiz-ref')}
+                        className="text-[#0F766E] font-bold"
+                      >
+                        {copiedKey === 'wiz-ref' ? 'Kopyalandı' : 'Kodu Kopyala'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {createdOrder && pendingSessionUser?.hasSession && !receiptUploadedOk && (
+                <label className="block w-full py-2.5 px-4 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white font-bold text-center cursor-pointer transition">
+                  {uploadingReceipt ? 'Dekont Yükleniyor...' : 'Şimdi Dekont Yükle (PDF/JPG/PNG)'}
+                  <input
+                    type="file"
+                    accept=".pdf,image/jpeg,image/png"
+                    className="hidden"
+                    disabled={uploadingReceipt}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      void handleUploadWizardReceipt(f);
+                    }}
+                  />
+                </label>
+              )}
+
+              {receiptUploadedOk && (
+                <div className="p-3 rounded-xl bg-[#F0FDFA] border border-[#99F6E4] text-[#0F766E] font-bold text-center">
+                  Dekontunuz yüklendi ve inceleme sırasına alındı.
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleProceedAfterMatchNotice}
+                className="w-full py-3 rounded-xl bg-[#111827] hover:bg-[#1F2937] text-white font-bold text-xs flex items-center justify-center gap-2 transition"
+              >
+                <span>Panele Devam Et</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          ) : matchNotice && !matchNotice.ok ? (
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] space-y-2.5">
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="w-5 h-5 text-[#D97706] shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <div className="font-bold text-xs text-[#92400E]">
+                      Hesabınız Oluşturuldu
+                    </div>
+                    <p className="text-xs text-[#B45309] leading-relaxed">
+                      Hesabınız oluşturuldu ancak koç eşleşmesi tamamlanamadı (
+                      <span className="font-semibold text-[#92400E]">
+                        {matchNotice.error || 'Geçersiz veya süresi dolmuş davet kodu.'}
+                      </span>
+                      ). Profilim sekmesinden davet kodunuzu tekrar girebilirsiniz.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleProceedAfterMatchNotice}
+                className="w-full py-3 rounded-xl bg-[#111827] hover:bg-[#1F2937] text-white font-semibold text-xs transition flex items-center justify-center gap-2"
+              >
+                <span>Panele Devam Et</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-3.5">
+            {mode === 'register' && role === 'student' && studentWizardStep === 2 ? (
+              <div className="space-y-3 text-xs">
+                <div className="font-bold text-[#111827] flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-[#0F766E]" />
+                  <span>Adım 2: Başlangıç Paketini Seç</span>
+                </div>
+
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPlanOption('free')}
+                    className={`w-full p-3 rounded-xl border text-left transition flex items-center justify-between ${
+                      selectedPlanOption === 'free'
+                        ? 'bg-[#F0FDFA] border-[#0F766E] ring-1 ring-[#0F766E]'
+                        : 'bg-[#F9FAFB] border-[#E5E7EB]'
+                    }`}
+                  >
+                    <div>
+                      <div className="font-bold text-[#111827]">Ücretsiz Başlangıç (Free)</div>
+                      <div className="text-[11px] text-[#6B7280]">Temel takip ve odak odası ile başla</div>
+                    </div>
+                    <span className="font-extrabold text-[#111827]">0 ₺</span>
+                  </button>
+
+                  {catalog.basePlans
+                    .filter((p) => p.active && p.visible)
+                    .map((bp) => {
+                      const active = selectedPlanOption === bp.id;
+                      return (
+                        <button
+                          key={bp.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedPlanOption(bp.id);
+                            if (bp.includesMockClub) setWizardMockAddon(false);
+                          }}
+                          className={`w-full p-3 rounded-xl border text-left transition flex items-center justify-between gap-2 ${
+                            active
+                              ? 'bg-[#F0FDFA] border-[#0F766E] ring-1 ring-[#0F766E]'
+                              : 'bg-[#F9FAFB] border-[#E5E7EB]'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="font-bold text-[#111827]">{bp.name}</div>
+                            <div className="text-[11px] text-[#6B7280] truncate">{bp.tagline}</div>
+                          </div>
+                          <span className="font-extrabold text-[#0F766E] tabular-nums shrink-0">
+                            {formatPlanPrice(bp.monthlyPriceTry)}/ay
+                          </span>
+                        </button>
+                      );
+                    })}
+                </div>
+
+                {selectedPlanOption !== 'free' && (
+                  <div className="p-3 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] space-y-2.5">
+                    {selectedPlanOption === 'coaching_base' && (
+                      <label className="flex items-center justify-between gap-2 cursor-pointer">
+                        <span className="font-semibold text-[#111827]">
+                          + Deneme Kulübü Eklentisi
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[#0F766E] font-bold">+1.500 ₺/ay</span>
+                          <input
+                            type="checkbox"
+                            checked={wizardMockAddon}
+                            onChange={(e) => setWizardMockAddon(e.target.checked)}
+                            className="accent-[#0F766E]"
+                          />
+                        </div>
+                      </label>
+                    )}
+
+                    <div className="space-y-1">
+                      <div className="font-semibold text-[#111827]">Birebir Özel Ders Eklentisi:</div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {([
+                          { id: 'none', label: 'Yok', sub: '+0 ₺' },
+                          { id: 'tutoring_4x50', label: '4×50 dk', sub: '+5.490 ₺/ay' },
+                          { id: 'tutoring_8x50', label: '8×50 dk', sub: '+10.490 ₺/ay' },
+                        ] as const).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setWizardTutoringTier(opt.id)}
+                            className={`p-2 rounded-lg border text-center ${
+                              wizardTutoringTier === opt.id
+                                ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                                : 'bg-white text-[#111827] border-[#E5E7EB]'
+                            }`}
+                          >
+                            <div className="font-bold">{opt.label}</div>
+                            <div className="text-[10px] opacity-85">{opt.sub}</div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="font-semibold text-[#111827]">Ödeme Dönemi ({examType}):</div>
+                      <div className="flex flex-wrap gap-1">
+                        {catalog.periodRules
+                          .filter((r) => r.active)
+                          .map((r) => (
+                            <button
+                              key={r.term}
+                              type="button"
+                              onClick={() => setWizardBillingTerm(r.term)}
+                              className={`px-2 py-1 rounded-lg border text-[11px] font-bold ${
+                                wizardBillingTerm === r.term
+                                  ? 'bg-[#111827] text-white border-[#111827]'
+                                  : 'bg-white text-[#111827] border-[#E5E7EB]'
+                              }`}
+                            >
+                              {r.label}
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+
+                    {wizardQuote && (
+                      <div className="p-2.5 rounded-xl bg-white border border-[#99F6E4] flex items-center justify-between">
+                        <div>
+                          <div className="font-bold text-[#111827]">
+                            {wizardQuote.billingTermLabel}
+                          </div>
+                          <div className="text-[10px] text-[#6B7280]">
+                            Aylık {formatPlanPrice(wizardQuote.monthlyTotalTry)}
+                            {wizardQuote.totalTutoringCredits > 0
+                              ? ` · +${wizardQuote.totalTutoringCredits} ders`
+                              : ''}
+                          </div>
+                        </div>
+                        <div className="font-extrabold text-sm text-[#0F766E] tabular-nums">
+                          {formatPlanPrice(wizardQuote.finalTotalTry)}
+                        </div>
+                      </div>
+                    )}
+
+                    <input
+                      type="text"
+                      value={wizardNote}
+                      onChange={(e) => setWizardNote(e.target.value)}
+                      placeholder="İsteğe bağlı ödeme notu..."
+                      className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setStudentWizardStep(1)}
+                    className="px-3.5 py-2.5 rounded-xl bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#111827] font-semibold inline-flex items-center gap-1"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    Geri
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="flex-1 py-2.5 px-4 rounded-xl bg-[#111827] hover:bg-[#1F2937] text-white font-bold flex items-center justify-center gap-2 transition disabled:opacity-60"
+                  >
+                    {loading ? (
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    ) : selectedPlanOption === 'free' ? (
+                      <>
+                        <span>Ücretsiz Hesap Oluştur</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    ) : (
+                      <>
+                        <span>Kaydol &amp; Havale Bilgilerini Gör</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+            {mode === 'register' && (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRole('student')}
+                    className={`p-3 rounded-xl border text-left transition ${
+                      role === 'student'
+                        ? 'bg-[#F0FDFA] border-[#0F766E]'
+                        : 'bg-[#F9FAFB] border-[#E5E7EB] hover:bg-[#F3F4F6]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 font-bold text-xs text-[#111827]">
+                      <GraduationCap
+                        className={`w-4 h-4 ${
+                          role === 'student' ? 'text-[#0F766E]' : 'text-[#6B7280]'
+                        }`}
+                      />
+                      Öğrenci
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setRole('coach')}
+                    className={`p-3 rounded-xl border text-left transition ${
+                      role === 'coach'
+                        ? 'bg-[#F0FDFA] border-[#0F766E]'
+                        : 'bg-[#F9FAFB] border-[#E5E7EB] hover:bg-[#F3F4F6]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 font-bold text-xs text-[#111827]">
+                      <Compass
+                        className={`w-4 h-4 ${
+                          role === 'coach' ? 'text-[#0F766E]' : 'text-[#6B7280]'
+                        }`}
+                      />
+                      Akademik Koç
+                    </div>
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#111827] mb-1">
+                    Ad Soyad
+                  </label>
+                  <div className="relative">
+                    <User className="absolute left-3.5 top-3 w-4 h-4 text-[#6B7280]" />
+                    <input
+                      type="text"
+                      required
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Adınız Soyadınız"
+                      className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] focus:bg-white focus:border-[#0F766E] focus:outline-none text-sm text-[#111827]"
+                    />
+                  </div>
+                </div>
+
+                {role === 'student' ? (
+                  <div>
+                    <label className="block text-xs font-semibold text-[#111827] mb-1.5">
+                      Hedef Sınav
+                    </label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(['YKS', 'LGS', 'KPSS'] as const).map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setExamType(t)}
+                          className={`py-2 rounded-xl font-bold text-xs border transition ${
+                            examType === t
+                              ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                              : 'bg-[#F9FAFB] text-[#111827] border-[#E5E7EB] hover:bg-[#F3F4F6]'
+                          }`}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="space-y-1.5 pt-3">
+                      <label className="block text-xs font-semibold text-[#111827]">
+                        Koç Davet Kodu (İsteğe Bağlı)
+                      </label>
+                      <div className="relative">
+                        <Key className="absolute left-3.5 top-3 w-4 h-4 text-[#6B7280]" />
+                        <input
+                          type="text"
+                          value={inviteCodeInput}
+                          onChange={(e) => {
+                            const val = e.target.value.toUpperCase();
+                            setInviteCodeInput(val);
+                            verifyInviteCode(val);
+                          }}
+                          placeholder="Örn: MHF-A1B2C3D4"
+                          className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] focus:bg-white focus:border-[#0F766E] focus:outline-none text-xs font-mono text-[#111827]"
+                        />
+                      </div>
+                      {verifyingInvite && (
+                        <div className="text-[11px] text-[#6B7280]">Koç davet kodu doğrulanıyor...</div>
+                      )}
+                      {verifiedCoachName && (
+                        <div className="p-2.5 rounded-xl bg-[#F0FDFA] border border-[#99F6E4] text-[#0F766E] text-xs font-semibold flex items-center gap-1.5">
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          <span>Doğrulanan Koç: {verifiedCoachName}</span>
+                        </div>
+                      )}
+                      {inviteError && inviteCodeInput.trim() && !verifyingInvite && (
+                        <div className="text-[11px] text-[#DC2626] font-medium">
+                          {inviteError}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-xs font-semibold text-[#111827] mb-1">
+                          Telefon
+                        </label>
+                        <div className="relative">
+                          <Phone className="absolute left-3.5 top-3 w-4 h-4 text-[#6B7280]" />
+                          <input
+                            type="tel"
+                            required
+                            value={phone}
+                            onChange={(e) => setPhone(e.target.value)}
+                            placeholder="05XX XXX XX XX"
+                            className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] focus:bg-white focus:border-[#0F766E] focus:outline-none text-xs text-[#111827]"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-[#111827] mb-1">
+                          Branş / Uzmanlık
+                        </label>
+                        <div className="relative">
+                          <BookOpen className="absolute left-3.5 top-3 w-4 h-4 text-[#6B7280]" />
+                          <input
+                            type="text"
+                            required
+                            value={specialtyBranch}
+                            onChange={(e) => setSpecialtyBranch(e.target.value)}
+                            placeholder="Örn: Matematik / YKS"
+                            className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] focus:bg-white focus:border-[#0F766E] focus:outline-none text-xs text-[#111827]"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[#111827] mb-1">
+                        Kurum (Opsiyonel)
+                      </label>
+                      <div className="relative">
+                        <Building2 className="absolute left-3.5 top-3 w-4 h-4 text-[#6B7280]" />
+                        <input
+                          type="text"
+                          value={institution}
+                          onChange={(e) => setInstitution(e.target.value)}
+                          placeholder="Bağımsız Koçluk / Etüt Merkezi"
+                          className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] focus:bg-white focus:border-[#0F766E] focus:outline-none text-xs text-[#111827]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-[#111827] mb-1">
+                E-posta Adresi
+              </label>
+              <div className="relative">
+                <Mail className="absolute left-3.5 top-3 w-4 h-4 text-[#6B7280]" />
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="ornek@mahfaza.co"
+                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] focus:bg-white focus:border-[#0F766E] focus:outline-none text-sm text-[#111827]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#111827] mb-1">Şifre</label>
+              <div className="relative">
+                <Lock className="absolute left-3.5 top-3 w-4 h-4 text-[#6B7280]" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] focus:bg-white focus:border-[#0F766E] focus:outline-none text-sm text-[#111827]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Şifreyi Gizle' : 'Şifreyi Göster'}
+                  className="absolute right-3 top-2.5 p-1 text-[#6B7280] hover:text-[#111827] transition"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {mode === 'register' && (
+              <label className="flex items-start gap-2.5 text-xs text-[#6B7280] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={kvkkAccepted}
+                  onChange={(e) => setKvkkAccepted(e.target.checked)}
+                  className="mt-0.5 rounded border-[#E5E7EB] accent-[#0F766E]"
+                />
+                <span>
+                  <strong className="text-[#111827]">KVKK Aydınlatma Metni</strong> ve{' '}
+                  <strong className="text-[#111827]">Kullanım Koşulları</strong>&apos;nı kabul
+                  ediyorum.
+                </span>
+              </label>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full py-3 rounded-xl bg-[#111827] hover:bg-[#1F2937] text-white font-semibold text-sm transition flex items-center justify-center gap-2 disabled:opacity-60"
+            >
+              {loading ? (
+                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              ) : (
+                <>
+                  {mode === 'login'
+                    ? 'Giriş Yap'
+                    : role === 'student'
+                    ? 'Devam Et · Paket Seçimi'
+                    : 'Ücretsiz Hesap Oluştur'}
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
+              </>
+            )}
+          </form>
+          )}
+
+          {/* Minimal Bottom Demo Entry (Sole place for Demo Student & Demo Coach) */}
+          {!matchNotice && (
+            <div className="pt-3 border-t border-[#E5E7EB] space-y-2">
+              <div className="text-[11px] text-[#6B7280]">
+                Hızlı İnceleme (İzole Tarayıcı Demo Oturumları):
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleDemoLogin('student')}
+                  disabled={loading}
+                  className="py-2 px-3 rounded-xl bg-[#F9FAFB] hover:bg-[#F3F4F6] text-[#111827] border border-[#E5E7EB] font-semibold text-xs transition flex items-center justify-center gap-1.5 whitespace-nowrap"
+                >
+                  <GraduationCap className="w-4 h-4 text-[#0F766E]" />
+                  Demo Öğrenci
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDemoLogin('coach')}
+                  disabled={loading}
+                  className="py-2 px-3 rounded-xl bg-[#F9FAFB] hover:bg-[#F3F4F6] text-[#111827] border border-[#E5E7EB] font-semibold text-xs transition flex items-center justify-center gap-1.5 whitespace-nowrap"
+                >
+                  <Compass className="w-4 h-4 text-[#111827]" />
+                  Demo Koç
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,9 @@
+Mahfaza Akademi 3D Character Assets — CC0 1.0 Universal (Public Domain Dedication)
+
+All 3D humanoid base characters, rigged hairstyles, modular fantasy outfits, and animations in this directory are derived from Quaternius's free CC0 packs:
+1. Universal Base Characters [Standard] by @Quaternius (CC0 1.0)
+2. Modular Character Outfits - Fantasy [Standard] by @Quaternius (CC0 1.0)
+3. Universal Animation Library 1 & 2 [Standard] by @Quaternius (CC0 1.0)
+
+License: https://creativecommons.org/publicdomain/zero/1.0/
+Original creator: https://quaternius.com

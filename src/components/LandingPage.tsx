@@ -1,0 +1,877 @@
+import { useState } from 'react';
+import {
+  CheckCircle2,
+  ArrowRight,
+  Clock,
+  BarChart3,
+  ShieldCheck,
+  Menu,
+  X,
+  Sparkles,
+  Award,
+  BookOpen,
+  Users,
+  Compass,
+  MessageSquare,
+  TrendingUp,
+  ChevronDown,
+  Layers,
+  FileText,
+  Zap,
+  Check,
+} from 'lucide-react';
+import {
+  BILLING_TERM_OPTIONS,
+  DEFAULT_SUBSCRIPTION_PLANS,
+  formatPlanPrice,
+  getPlanTermPricingBreakdown,
+  getRoleTermDiscountSummary,
+} from '../services/featureGate';
+import { BillingTermMonths } from '../types';
+
+interface LandingPageProps {
+  onOpenAuth: (mode: 'login' | 'register') => void;
+  onOpenFrekans: () => void;
+}
+
+export function LandingPage({ onOpenAuth, onOpenFrekans }: LandingPageProps) {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [termMonths, setTermMonths] = useState<BillingTermMonths>(3);
+  const [pricingRole, setPricingRole] = useState<'student' | 'coach'>('student');
+  const [activeTabFeature, setActiveTabFeature] = useState<'student' | 'coach'>('student');
+  const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+
+  const visiblePlans = DEFAULT_SUBSCRIPTION_PLANS.filter((p) => p.role_target === pricingRole);
+
+  const faqs = [
+    {
+      q: 'Mahfaza.co nedir ve kimler için tasarlanmıştır?',
+      a: 'Mahfaza; LGS, YKS ve KPSS öğrencilerinin çalışma programlarını, günlük çalışma kayıtlarını, kanıt yüklemelerini ve branş bazlı deneme analizlerini tek merkezde toplayan, akademik koçlarla şeffaf ve ölçülebilir bir köprü kuran EdTech platformudur.',
+    },
+    {
+      q: 'Öğrenci hesabı nasıl oluşturulur ve koçumla nasıl eşleşirim?',
+      a: 'Ücretsiz Kayıt Ol butonunu kullanarak öğrenci rolüyle saniyeler içinde hesap oluşturabilirsiniz. Profil sayfanızda veya kayıt esnasında akademik koçunuzun size ilettiği özel davet kodunu (Örn: MHF-XXXXXX) girerek anında 360° takip sistemiyle eşleşirsiniz.',
+    },
+    {
+      q: 'Ücretsiz plan (Free) neleri kapsar?',
+      a: 'Her iki rol için de sunulan Free plan; temel çalışma takibi, günlük görevler, sınırlı deneme kayıtları ve platformun temel özelliklerini taahhütsüz ve ücretsiz olarak test etmenizi sağlar.',
+    },
+    {
+      q: 'Deneme sonuçları ve branş netleri nasıl takip edilir?',
+      a: 'Denemeler & Gelişim merkezinden TYT, AYT veya LGS denemelerinizi girersiniz. Sistem Türkçe, Matematik, Fen ve Sosyal branşlarının D/Y/B netlerini otomatik hesaplar, grafiklerle gelişiminizi ve eksik konularınızı gösterir.',
+    },
+    {
+      q: 'Çalışma kanıtları koçuma nasıl iletilir?',
+      a: 'Öğrenciler tamamladıkları görevler veya çalışma oturumları için fotoğraf, ekran görüntüsü veya PDF kanıt yükler. Koçlar bu kanıtları Çalışma & Kanıt Onay merkezinde inceleyerek onaylar ve XP ödüllerini aktifleştirir.',
+    },
+    {
+      q: 'Paket yükseltme ve ödeme süreçleri nasıl işler?',
+      a: 'Hesap & Paketler ekranından Pro veya Elite paketlere geçiş yapabilirsiniz. Havale/EFT ile ödeme bildiriminiz ve dekont yüklemeniz Süper Yönetici güvencesiyle incelenerek paketiniz hızlıca aktifleştirilir.',
+    },
+  ];
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] text-[#111827] selection:bg-[#0F766E]/20 selection:text-[#0F766E]">
+      {/* A. ÜST NAVİGASYON */}
+      <header className="sticky top-0 z-55 bg-white/95 backdrop-blur-md border-b border-[#E2E8F0]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-8">
+          <a
+            href="#"
+            className="text-xl font-black tracking-tight text-[#111827] whitespace-nowrap shrink-0 flex items-center gap-2"
+          >
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#0F766E] to-[#14B8A6] flex items-center justify-center text-white font-bold shadow-sm shadow-[#0F766E]/30">
+              M
+            </div>
+            <span>
+              MAHFAZA<span className="text-[#0F766E]">.CO</span>
+            </span>
+          </a>
+
+          <nav className="hidden lg:flex items-center gap-7 text-sm font-semibold text-[#64748B]">
+            <a href="#ozellikler" className="hover:text-[#111827] transition whitespace-nowrap">
+              Özellikler
+            </a>
+            <a href="#ogrenciler" className="hover:text-[#111827] transition whitespace-nowrap">
+              Öğrenciler
+            </a>
+            <a href="#koclar" className="hover:text-[#111827] transition whitespace-nowrap">
+              Akademik Koçlar
+            </a>
+            <button
+              type="button"
+              onClick={onOpenFrekans}
+              className="hover:text-[#0F766E] transition whitespace-nowrap inline-flex items-center gap-1.5"
+            >
+              <Zap className="w-3.5 h-3.5 text-[#0F766E]" /> Frekans
+            </button>
+            <a href="#paketler" className="hover:text-[#111827] transition whitespace-nowrap">
+              Paketler
+            </a>
+            <a href="#sss" className="hover:text-[#111827] transition whitespace-nowrap">
+              SSS
+            </a>
+          </nav>
+
+          <div className="hidden lg:flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => onOpenAuth('login')}
+              className="px-4 py-2.5 rounded-xl font-bold text-xs text-[#111827] hover:bg-[#F1F5F9] transition whitespace-nowrap"
+            >
+              Giriş Yap
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenAuth('register')}
+              className="px-5 py-2.5 rounded-xl font-bold text-xs bg-[#0F766E] hover:bg-[#115E59] text-white shadow-lg shadow-[#0F766E]/20 transition inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              Ücretsiz Başla
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            aria-label="Menüyü Aç"
+            className="lg:hidden p-2.5 rounded-xl text-[#111827] hover:bg-[#F1F5F9] border border-[#E2E8F0] transition"
+          >
+            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
+
+        {mobileMenuOpen && (
+          <div className="lg:hidden bg-white border-b border-[#E2E8F0] px-6 py-5 space-y-4 text-sm shadow-xl">
+            <a
+              href="#ozellikler"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block font-semibold text-[#111827]"
+            >
+              Özellikler
+            </a>
+            <a
+              href="#ogrenciler"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block font-semibold text-[#111827]"
+            >
+              Öğrenciler
+            </a>
+            <a
+              href="#koclar"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block font-semibold text-[#111827]"
+            >
+              Akademik Koçlar
+            </a>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenFrekans();
+              }}
+              className="block font-semibold text-[#0F766E]"
+            >
+              Frekans Topluluğu
+            </button>
+            <a
+              href="#paketler"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block font-semibold text-[#111827]"
+            >
+              Paketler
+            </a>
+            <a
+              href="#sss"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block font-semibold text-[#111827]"
+            >
+              Sık Sorulan Sorular
+            </a>
+            <div className="pt-4 border-t border-[#E2E8F0] grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenAuth('login');
+                }}
+                className="py-3 rounded-xl font-bold text-xs text-[#111827] bg-[#F1F5F9] border border-[#E2E8F0]"
+              >
+                Giriş Yap
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenAuth('register');
+                }}
+                className="py-3 rounded-xl font-bold text-xs text-white bg-[#0F766E]"
+              >
+                Ücretsiz Başla
+              </button>
+            </div>
+          </div>
+        )}
+      </header>
+
+      {/* B. HERO SECTION */}
+      <section className="relative overflow-hidden pt-16 pb-20 sm:pt-24 sm:pb-32 bg-gradient-to-b from-[#FFFFFF] via-[#F8FAFC] to-[#F1F5F9] border-b border-[#E2E8F0]">
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-7xl h-96 bg-gradient-to-r from-[#0F766E]/10 via-[#14B8A6]/10 to-[#7C3AED]/10 blur-3xl pointer-events-none -z-10" />
+
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-8 items-center">
+          <div className="lg:col-span-6 space-y-8">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0F766E]/10 border border-[#0F766E]/20 text-[#0F766E] text-xs font-bold tracking-wide">
+              <Sparkles className="w-3.5 h-3.5" /> LGS · YKS · KPSS 2.0 Akıllı Akademik Koçluk
+            </div>
+
+            <h1
+              className="text-4xl sm:text-6xl font-black text-[#111827] tracking-tight leading-[1.08]"
+              style={{ textWrap: 'balance' }}
+            >
+              Çalışmanı Yönet. Gelişimini Gör. <span className="text-[#0F766E]">Hedefine Ulaş.</span>
+            </h1>
+
+            <p className="text-base sm:text-lg text-[#64748B] leading-relaxed max-w-xl font-normal">
+              Mahfaza; öğrencilerin çalışma düzenini, deneme sonuçlarını ve akademik gelişimini tek merkezde toplar. Akademik koçlar ise öğrencilerini ölçülebilir verilerle takip eder.
+            </p>
+
+            <div className="flex flex-wrap items-center gap-4 pt-2">
+              <button
+                type="button"
+                onClick={() => onOpenAuth('register')}
+                className="px-7 py-4 rounded-2xl bg-[#0F766E] hover:bg-[#115E59] text-white font-bold text-sm shadow-xl shadow-[#0F766E]/25 transition-all transform hover:-translate-y-0.5 inline-flex items-center gap-2 whitespace-nowrap"
+              >
+                Ücretsiz Başla
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <a
+                href="#ozellikler"
+                className="px-7 py-4 rounded-2xl bg-white hover:bg-[#F1F5F9] text-[#111827] border border-[#E2E8F0] font-bold text-sm shadow-sm transition-all whitespace-nowrap inline-flex items-center gap-2"
+              >
+                Platformu Keşfet
+              </a>
+            </div>
+
+            <div className="pt-6 border-t border-[#E2E8F0] grid grid-cols-3 gap-4 text-xs font-semibold text-[#64748B]">
+              <div className="space-y-1">
+                <div className="text-xl font-black text-[#111827] tabular-nums">100%</div>
+                <div>Şeffaf Koçluk</div>
+              </div>
+              <div className="space-y-1">
+                <div className="text-xl font-black text-[#111827] tabular-nums">360°</div>
+                <div>Gelişim Takibi</div>
+              </div>
+              <div className="space-y-1">
+                <div className="text-xl font-black text-[#111827] tabular-nums">PDF</div>
+                <div>Anında Raporlama</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6">
+            <div className="relative mx-auto max-w-lg lg:max-w-none">
+              <div className="absolute -inset-1 rounded-3xl bg-gradient-to-tr from-[#0F766E] via-[#14B8A6] to-[#7C3AED] opacity-25 blur-xl -z-10" />
+
+              <div className="bg-white rounded-3xl border border-[#E2E8F0] shadow-2xl p-6 sm:p-7 space-y-6">
+                <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-2xl bg-[#0F766E]/10 text-[#0F766E] flex items-center justify-center font-bold">
+                      Z
+                    </div>
+                    <div>
+                      <div className="text-xs text-[#64748B]">Öğrenci Paneli Önizlemesi</div>
+                      <div className="text-base font-black text-[#111827]">Zeynep Yılmaz (YKS Sayısal)</div>
+                    </div>
+                  </div>
+                  <span className="px-3 py-1 rounded-full bg-[#0F766E]/10 text-[#0F766E] text-xs font-bold tabular-nums">
+                    Elmas Lig · 4.850 XP
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3.5">
+                  <div className="bg-[#F8FAFC] p-4 rounded-2xl border border-[#E2E8F0] space-y-1">
+                    <div className="text-[11px] font-semibold text-[#64748B]">Haftalık Çalışma</div>
+                    <div className="text-xl font-black text-[#111827] tabular-nums">34s 15dk</div>
+                    <div className="text-[10px] text-[#0F766E] font-bold">Hedefin %92&apos;si tamam</div>
+                  </div>
+
+                  <div className="bg-[#F8FAFC] p-4 rounded-2xl border border-[#E2E8F0] space-y-1">
+                    <div className="text-[11px] font-semibold text-[#64748B]">Son TYT Denemesi</div>
+                    <div className="text-xl font-black text-[#0F766E] tabular-nums">102.50 Net</div>
+                    <div className="text-[10px] text-[#64748B]">Geçene göre +4.75 net</div>
+                  </div>
+                </div>
+
+                <div className="space-y-3 bg-[#F8FAFC] p-4 rounded-2xl border border-[#E2E8F0]">
+                  <div className="flex items-center justify-between text-xs font-bold text-[#111827]">
+                    <span>Günlük Görev İlerlemesi</span>
+                    <span className="text-[#0F766E] tabular-nums">5 / 6 Tamamlandı</span>
+                  </div>
+                  <div className="w-full h-2.5 rounded-full bg-[#E2E8F0] overflow-hidden">
+                    <div className="w-[85%] h-full bg-gradient-to-r from-[#0F766E] to-[#14B8A6] rounded-full" />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-2 text-xs text-[#64748B]">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#111827]">
+                    <ShieldCheck className="w-4 h-4 text-[#0F766E]" /> Koç Onaylı Çalışma Kanıtı Aktif
+                  </span>
+                  <span className="font-mono text-[11px] text-[#0F766E]">Mahfaza.co 2.0</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* C. GÜVEN VE ÜRÜN DEĞERİ ALANI */}
+      <section className="py-12 bg-white border-b border-[#E2E8F0]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="p-5 rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2">
+            <div className="w-9 h-9 rounded-xl bg-[#0F766E]/10 text-[#0F766E] flex items-center justify-center font-bold">
+              <Clock className="w-4 h-4" />
+            </div>
+            <h3 className="font-bold text-sm text-[#111827]">Planlı Çalışma Takibi</h3>
+            <p className="text-xs text-[#64748B]">Günlük ve haftalık ders programları ile zamanınızı en verimli şekilde yönetin.</p>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2">
+            <div className="w-9 h-9 rounded-xl bg-[#0F766E]/10 text-[#0F766E] flex items-center justify-center font-bold">
+              <BarChart3 className="w-4 h-4" />
+            </div>
+            <h3 className="font-bold text-sm text-[#111827]">Branş Bazlı Deneme Analizi</h3>
+            <p className="text-xs text-[#64748B]">D/Y/B netlerini girin, sınav türüne göre eksik olduğunuz konuları anında tespit edin.</p>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2">
+            <div className="w-9 h-9 rounded-xl bg-[#0F766E]/10 text-[#0F766E] flex items-center justify-center font-bold">
+              <Users className="w-4 h-4" />
+            </div>
+            <h3 className="font-bold text-sm text-[#111827]">Akademik Koç Değerlendirmesi</h3>
+            <p className="text-xs text-[#64748B]">Koçunuz çalışmalarınızı onaylar, ödev atar ve veli toplantı raporlarını PDF olarak hazırlar.</p>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2">
+            <div className="w-9 h-9 rounded-xl bg-[#0F766E]/10 text-[#0F766E] flex items-center justify-center font-bold">
+              <TrendingUp className="w-4 h-4" />
+            </div>
+            <h3 className="font-bold text-sm text-[#111827]">Ölçülebilir Gelişim</h3>
+            <p className="text-xs text-[#64748B]">XP ve altın ödül sistemiyle motivasyonunuzu yüksek tutarak zirveye tırmanın.</p>
+          </div>
+        </div>
+      </section>
+
+      {/* D. PLATFORM NASIL ÇALIŞIR? */}
+      <section className="py-20 bg-[#F8FAFC] border-b border-[#E2E8F0]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+          <div className="text-center max-w-3xl mx-auto space-y-3">
+            <div className="text-xs font-bold text-[#0F766E] uppercase tracking-wider">3 Adımda Başarıya Giden Yol</div>
+            <h2 className="text-3xl sm:text-4xl font-black text-[#111827]">Mahfaza Nasıl Çalışır?</h2>
+            <p className="text-sm text-[#64748B]">Karmaşık takip tabloları yerine akıcı ve birbirine entegre 3 temel adım.</p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-8 relative">
+            <div className="bg-white rounded-3xl border border-[#E2E8F0] p-8 space-y-4 relative shadow-sm">
+              <div className="w-12 h-12 rounded-2xl bg-[#0F766E] text-white flex items-center justify-center font-black text-lg shadow-md shadow-[#0F766E]/30">
+                1
+              </div>
+              <h3 className="text-lg font-black text-[#111827]">Çalışma Planını Takip Et</h3>
+              <p className="text-xs text-[#64748B] leading-relaxed">
+                Öğrenci, koçu tarafından atanan haftalık programı ve günlük görevleri inceler, odak odasında pomodoro ile çalışmaya başlar.
+              </p>
+            </div>
+
+            <div className="bg-white rounded-3xl border border-[#E2E8F0] p-8 space-y-4 relative shadow-sm">
+              <div className="w-12 h-12 rounded-2xl bg-[#14B8A6] text-white flex items-center justify-center font-black text-lg shadow-md shadow-[#14B8A6]/30">
+                2
+              </div>
+              <h3 className="text-lg font-black text-[#111827]">Kayıt Tut ve Kanıt Yükle</h3>
+              <p className="text-xs text-[#64748B] leading-relaxed">
+                Çözülen sorular, çalışma süreleri ve deneme sonuçları sisteme işlenir. Çözüm fotoğrafları ve çalışma kanıtları sisteme yüklenir.
+              </p>
+            </div>
+
+            <div className="bg-white rounded-3xl border border-[#E2E8F0] p-8 space-y-4 relative shadow-sm">
+              <div className="w-12 h-12 rounded-2xl bg-[#7C3AED] text-white flex items-center justify-center font-black text-lg shadow-md shadow-[#7C3AED]/30">
+                3
+              </div>
+              <h3 className="text-lg font-black text-[#111827]">Koçunla Analiz Et ve Geliş</h3>
+              <p className="text-xs text-[#64748B] leading-relaxed">
+                Akademik koç yüklenen kanıtları onaylar, XP puanlarını tanımlar ve detaylı branş analizleriyle eksikleri kapatmak için yönlendirir.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* E & F. ÖĞRENCİ VE KOÇ DENEYİMİ SEKMEDEN ÖN İZLEME */}
+      <section id="ozellikler" className="py-20 bg-white border-b border-[#E2E8F0]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+          <div className="text-center max-w-3xl mx-auto space-y-3">
+            <div className="text-xs font-bold text-[#0F766E] uppercase tracking-wider">Rolünüze Özel Tasarım</div>
+            <h2 className="text-3xl sm:text-4xl font-black text-[#111827]">Öğrenci ve Koç Deneyimi</h2>
+            <p className="text-sm text-[#64748B]">Platformun her iki taraf için sunduğu güçlü özellikleri keşfedin.</p>
+          </div>
+
+          <div className="flex justify-center">
+            <div className="inline-flex bg-[#F1F5F9] p-1.5 rounded-2xl border border-[#E2E8F0]">
+              <button
+                type="button"
+                onClick={() => setActiveTabFeature('student')}
+                className={`px-6 py-2.5 rounded-xl font-bold text-xs transition flex items-center gap-2 ${
+                  activeTabFeature === 'student'
+                    ? 'bg-white text-[#111827] shadow-sm border border-[#E2E8F0]'
+                    : 'text-[#64748B] hover:text-[#111827]'
+                }`}
+              >
+                <BookOpen className="w-4 h-4 text-[#0F766E]" /> Öğrenci Modülü
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTabFeature('coach')}
+                className={`px-6 py-2.5 rounded-xl font-bold text-xs transition flex items-center gap-2 ${
+                  activeTabFeature === 'coach'
+                    ? 'bg-white text-[#111827] shadow-sm border border-[#E2E8F0]'
+                    : 'text-[#64748B] hover:text-[#111827]'
+                }`}
+              >
+                <Compass className="w-4 h-4 text-[#0F766E]" /> Akademik Koç Modülü
+              </button>
+            </div>
+          </div>
+
+          {activeTabFeature === 'student' ? (
+            <div id="ogrenciler" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+              <div className="bg-[#F8FAFC] p-6 rounded-2xl border border-[#E2E8F0] space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-[#0F766E]/10 text-[#0F766E] flex items-center justify-center font-bold">
+                  <Clock className="w-5 h-5" />
+                </div>
+                <h3 className="font-black text-sm text-[#111827]">Çalışma & Odak</h3>
+                <p className="text-xs text-[#64748B] leading-relaxed">
+                  Pomodoro odak odası, 7 günlük çalışma trendleri ve anlık sayaç ile verimli çalışma seansları.
+                </p>
+              </div>
+
+              <div className="bg-[#F8FAFC] p-6 rounded-2xl border border-[#E2E8F0] space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-[#0F766E]/10 text-[#0F766E] flex items-center justify-center font-bold">
+                  <BarChart3 className="w-5 h-5" />
+                </div>
+                <h3 className="font-black text-sm text-[#111827]">Deneme & Gelişim</h3>
+                <p className="text-xs text-[#64748B] leading-relaxed">
+                  TYT, AYT ve LGS branş net analizi, hedef net karşılaştırmaları ve gelişim eğrileri.
+                </p>
+              </div>
+
+              <div className="bg-[#F8FAFC] p-6 rounded-2xl border border-[#E2E8F0] space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-[#0F766E]/10 text-[#0F766E] flex items-center justify-center font-bold">
+                  <Award className="w-5 h-5" />
+                </div>
+                <h3 className="font-black text-sm text-[#111827]">Ligler & Ödül Mağazası</h3>
+                <p className="text-xs text-[#64748B] leading-relaxed">
+                  Haftalık XP sıralaması, Bronz-Elmas ligler arası tırmanış ve biriken XP ile ödül talebi.
+                </p>
+              </div>
+
+              <div className="bg-[#F8FAFC] p-6 rounded-2xl border border-[#E2E8F0] space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-[#0F766E]/10 text-[#0F766E] flex items-center justify-center font-bold">
+                  <MessageSquare className="w-5 h-5" />
+                </div>
+                <h3 className="font-black text-sm text-[#111827]">Koç Mesajlaşması</h3>
+                <p className="text-xs text-[#64748B] leading-relaxed">
+                  Akademik koçunuzla birebir iletişim, soru çözümleri ve anlık geri bildirim kanalı.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div id="koclar" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+              <div className="bg-[#F8FAFC] p-6 rounded-2xl border border-[#E2E8F0] space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-[#0F766E]/10 text-[#0F766E] flex items-center justify-center font-bold">
+                  <Users className="w-5 h-5" />
+                </div>
+                <h3 className="font-black text-sm text-[#111827]">360° Öğrenci Portföyü</h3>
+                <p className="text-xs text-[#64748B] leading-relaxed">
+                  Tüm öğrencilerinizin akademik durumunu tek ekrandan inceleyin, detaylı dosyalara erişin.
+                </p>
+              </div>
+
+              <div className="bg-[#F8FAFC] p-6 rounded-2xl border border-[#E2E8F0] space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-[#0F766E]/10 text-[#0F766E] flex items-center justify-center font-bold">
+                  <FileText className="w-5 h-5" />
+                </div>
+                <h3 className="font-black text-sm text-[#111827]">Kanıt & Çalışma Onayı</h3>
+                <p className="text-xs text-[#64748B] leading-relaxed">
+                  Öğrenciler tarafından yüklenen ödev kanıtlarını inceleyin, revize isteyin veya XP ödüllendirin.
+                </p>
+              </div>
+
+              <div className="bg-[#F8FAFC] p-6 rounded-2xl border border-[#E2E8F0] space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-[#0F766E]/10 text-[#0F766E] flex items-center justify-center font-bold">
+                  <Layers className="w-5 h-5" />
+                </div>
+                <h3 className="font-black text-sm text-[#111827]">Görev & Program Yönetimi</h3>
+                <p className="text-xs text-[#64748B] leading-relaxed">
+                  Öğrencilerinize özel haftalık ders çalışma programları ve nokta atışı görevler atayın.
+                </p>
+              </div>
+
+              <div className="bg-[#F8FAFC] p-6 rounded-2xl border border-[#E2E8F0] space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-[#0F766E]/10 text-[#0F766E] flex items-center justify-center font-bold">
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <h3 className="font-black text-sm text-[#111827]">PDF Veli Raporlama</h3>
+                <p className="text-xs text-[#64748B] leading-relaxed">
+                  Veli ve branş toplantıları için profesyonel PDF gelişim raporları tek tıkla oluşturun.
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* G. FREKANS.CO SOSYAL ÖĞRENME ALANI */}
+      <section className="py-20 bg-[#F8FAFC] border-b border-[#E2E8F0]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+          <div className="lg:col-span-6 space-y-6">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#7C3AED]/10 text-[#7C3AED] text-xs font-bold tracking-wide">
+              <Zap className="w-3.5 h-3.5" /> Sosyal Öğrenme & Motivasyon
+            </div>
+            <h2 className="text-3xl sm:text-4xl font-black text-[#111827]">
+              Frekans.co ile Yalnız Değilsin
+            </h2>
+            <p className="text-sm text-[#64748B] leading-relaxed">
+              Çalışma paylaşımları, motivasyon hikâyeleri, ders etiketleri ve binlerce öğrencinin buluştuğu sosyal akış ile sınav maratonunu eğlenceli ve destekleyici bir topluluk deneyimine dönüştürün.
+            </p>
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={onOpenFrekans}
+                className="px-6 py-3 rounded-xl bg-[#111827] hover:bg-[#1F2937] text-white font-bold text-xs transition inline-flex items-center gap-2 shadow-md"
+              >
+                Frekans Akışını İncele
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6">
+            <div className="bg-white rounded-3xl border border-[#E2E8F0] p-6 shadow-xl space-y-4">
+              <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-full bg-[#7C3AED]/10 text-[#7C3AED] font-bold flex items-center justify-center text-xs">
+                    M
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-[#111827]">Mehmet Demir (YKS Sayısal)</div>
+                    <div className="text-[10px] text-[#64748B]">Bugün, 14:20 · #YKS2026 #Matematik</div>
+                  </div>
+                </div>
+                <span className="text-[10px] px-2.5 py-1 rounded-full bg-[#F1F5F9] font-bold text-[#64748B]">
+                  Çalışma Paylaşımı
+                </span>
+              </div>
+
+              <p className="text-xs text-[#111827] font-medium leading-relaxed">
+                Bugün TYT Matematik denemesinde 35 doğru 2 yanlış çıkardım! Pomodoro ile 3 saat kesintisiz çalıştım. Hedefe her gün bir adım daha yaklaşıyoruz. 🚀📚
+              </p>
+
+              <div className="rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0] p-3.5 flex items-center justify-between text-xs font-bold text-[#64748B]">
+                <span>❤️ 42 Beğeni</span>
+                <span>💬 8 Yorum</span>
+                <span className="text-[#0F766E]">Frekans Akışı</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* I. PAKETLER */}
+      <section id="paketler" className="py-20 bg-white border-b border-[#E2E8F0]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-[#0F766E] uppercase tracking-wider">Esnek ve Şeffaf Fiyatlandırma</div>
+              <h2 className="text-3xl sm:text-4xl font-black text-[#111827]">
+                Size Uygun Paketi Seçin
+              </h2>
+              <p className="text-sm text-[#64748B]">
+                Öğrenci veya akademik koç olarak hemen başlayın, dilediğiniz zaman planınızı yükseltin.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+              <div className="inline-flex bg-[#F1F5F9] p-1.5 rounded-2xl border border-[#E2E8F0] self-start">
+                <button
+                  type="button"
+                  onClick={() => setPricingRole('student')}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+                    pricingRole === 'student'
+                      ? 'bg-white text-[#111827] shadow-sm border border-[#E2E8F0]'
+                      : 'text-[#64748B] hover:text-[#111827]'
+                  }`}
+                >
+                  Öğrenci Paketleri
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPricingRole('coach')}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+                    pricingRole === 'coach'
+                      ? 'bg-white text-[#111827] shadow-sm border border-[#E2E8F0]'
+                      : 'text-[#64748B] hover:text-[#111827]'
+                  }`}
+                >
+                  Akademik Koç Paketleri
+                </button>
+              </div>
+
+              <div className="inline-flex flex-wrap items-center gap-1 bg-[#F1F5F9] p-1.5 rounded-2xl border border-[#E2E8F0] self-start">
+                {BILLING_TERM_OPTIONS.map((term) => {
+                  const isActive = termMonths === term;
+                  const summary = getRoleTermDiscountSummary(
+                    DEFAULT_SUBSCRIPTION_PLANS,
+                    pricingRole,
+                    term
+                  );
+                  return (
+                    <button
+                      key={term}
+                      type="button"
+                      onClick={() => setTermMonths(term)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 ${
+                        isActive
+                          ? 'bg-[#0F766E] text-white shadow-sm'
+                          : 'text-[#64748B] hover:text-[#111827]'
+                      }`}
+                    >
+                      <span>{term} Aylık</span>
+                      {summary.badgeText && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${
+                            isActive
+                              ? 'bg-white/20 text-white'
+                              : term === 12
+                              ? 'bg-[#FFFBEB] text-[#D97706] border border-[#FDE68A]'
+                              : 'bg-[#F0FDFA] text-[#0F766E]'
+                          }`}
+                        >
+                          {term === 12 ? `En Avantajlı · ${summary.badgeText}` : summary.badgeText}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            {visiblePlans.map((plan) => {
+              const breakdown = getPlanTermPricingBreakdown(plan, termMonths);
+              const isFeatured = plan.plan_key === 'student_pro' || plan.plan_key === 'coach_pro';
+              return (
+                <div
+                  key={plan.plan_key}
+                  className={`rounded-3xl border p-6 flex flex-col justify-between space-y-6 transition-all ${
+                    isFeatured
+                      ? 'bg-[#F0FDFA] border-[#0F766E] shadow-xl shadow-[#0F766E]/10 relative ring-2 ring-[#0F766E]/20'
+                      : 'bg-[#F8FAFC] border-[#E2E8F0] shadow-sm'
+                  }`}
+                >
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-lg font-black text-[#111827]">{plan.name}</h3>
+                      {isFeatured && (
+                        <span className="px-3 py-1 rounded-full bg-[#0F766E] text-white text-[10px] font-black uppercase tracking-wider shrink-0">
+                          En Popüler
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-[#64748B] leading-relaxed min-h-[36px]">{plan.tagline}</p>
+
+                    <div className="pt-3 border-t border-[#E2E8F0] space-y-1.5 tabular-nums">
+                      {breakdown.isFree ? (
+                        <div>
+                          <span className="text-3xl font-black text-[#111827]">₺0</span>
+                          <span className="text-xs text-[#64748B] ml-1.5 font-semibold">
+                            — Tamamen Ücretsiz
+                          </span>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-[#64748B]">
+                              {termMonths} Aylık Peşin Toplam
+                            </span>
+                            {breakdown.discountPercent > 0 && (
+                              <span className="px-2 py-0.5 rounded-md bg-[#FFFBEB] text-[#D97706] border border-[#FDE68A] text-[10px] font-extrabold">
+                                %{breakdown.discountPercent} İndirim
+                              </span>
+                            )}
+                          </div>
+                          <div>
+                            <span className="text-3xl font-black text-[#111827]">
+                              {formatPlanPrice(breakdown.totalPrice, plan.currency)}
+                            </span>
+                            <span className="text-xs text-[#64748B] ml-1.5 font-semibold">
+                              / {termMonths} ay
+                            </span>
+                          </div>
+                          <div className="text-xs font-bold text-[#0F766E]">
+                            ≈ {formatPlanPrice(breakdown.monthlyEquivalent, plan.currency)} / ay
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    <ul className="space-y-2.5 text-xs text-[#111827] pt-2 font-medium tabular-nums">
+                      {plan.role_target === 'coach' && (
+                        <li className="flex items-center gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-[#0F766E] shrink-0" />
+                          <span>
+                            {plan.max_students ? `${plan.max_students} Aktif Öğrenci Kapasitesi` : 'Sınırsız Öğrenci'}
+                          </span>
+                        </li>
+                      )}
+                      <li className="flex items-center gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-[#0F766E] shrink-0" />
+                        <span>
+                          {plan.task_limit ? `${plan.task_limit} Görev Atama Limiti` : 'Sınırsız Görev Yönetimi'}
+                        </span>
+                      </li>
+                      <li className="flex items-center gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-[#0F766E] shrink-0" />
+                        <span>
+                          {plan.exam_limit ? `${plan.exam_limit} Deneme Kayıt Limiti` : 'Sınırsız Deneme Analizi'}
+                        </span>
+                      </li>
+                      <li className="flex items-center gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-[#0F766E] shrink-0" />
+                        <span>{plan.proof_storage_mb} MB Güvenli Depolama</span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenAuth('register')}
+                    className={`w-full py-3.5 rounded-2xl font-bold text-xs transition shadow-sm ${
+                      isFeatured
+                        ? 'bg-[#0F766E] hover:bg-[#115E59] text-white shadow-md shadow-[#0F766E]/20'
+                        : 'bg-white hover:bg-[#F1F5F9] text-[#111827] border border-[#E2E8F0]'
+                    }`}
+                  >
+                    {breakdown.isFree ? 'Ücretsiz Başla' : `${termMonths} Aylık Başvur`}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* J. SIK SORULAN SORULAR (FAQ) */}
+      <section id="sss" className="py-20 bg-[#F8FAFC] border-b border-[#E2E8F0]">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+          <div className="text-center space-y-3">
+            <div className="text-xs font-bold text-[#0F766E] uppercase tracking-wider">Merak Edilenler</div>
+            <h2 className="text-3xl sm:text-4xl font-black text-[#111827]">Sık Sorulan Sorular</h2>
+            <p className="text-sm text-[#64748B]">Mahfaza.co hakkında en çok sorulan soruların yanıtları.</p>
+          </div>
+
+          <div className="space-y-4">
+            {faqs.map((faq, idx) => {
+              const isOpen = openFaqIndex === idx;
+              return (
+                <div
+                  key={idx}
+                  className="bg-white rounded-2xl border border-[#E2E8F0] overflow-hidden transition-all shadow-sm"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
+                    className="w-full p-5 text-left font-bold text-sm sm:text-base text-[#111827] flex items-center justify-between gap-4 hover:bg-[#F8FAFC] transition"
+                  >
+                    <span>{faq.q}</span>
+                    <ChevronDown
+                      className={`w-5 h-5 text-[#0F766E] transition-transform shrink-0 ${
+                        isOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {isOpen && (
+                    <div className="px-5 pb-5 text-xs sm:text-sm text-[#64748B] leading-relaxed border-t border-[#E2E8F0] pt-4">
+                      {faq.a}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* K. SON ÇAĞRI VE FOOTER */}
+      <footer className="bg-[#111827] text-white pt-16 pb-12">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+          <div className="bg-gradient-to-r from-[#0F766E] to-[#14B8A6] rounded-3xl p-8 sm:p-12 text-center space-y-6 shadow-2xl">
+            <h2 className="text-2xl sm:text-4xl font-black tracking-tight text-white">
+              Akademik gelişimini bugünden yönetmeye başla.
+            </h2>
+            <p className="text-xs sm:text-sm text-white/90 max-w-xl mx-auto">
+              Mahfaza.co 2.0 ile çalışma disiplinini kur, koçunla senkronize ol ve hedefine ulaş.
+            </p>
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => onOpenAuth('register')}
+                className="px-8 py-4 rounded-2xl bg-[#111827] hover:bg-[#1F2937] text-white font-black text-sm shadow-xl transition-all inline-flex items-center gap-2"
+              >
+                Ücretsiz Hesap Oluştur
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-8 pt-8 border-t border-white/10 text-xs text-white/70">
+            <div className="space-y-3">
+              <div className="text-sm font-black text-white">MAHFAZA.CO</div>
+              <p className="leading-relaxed">
+                LGS, YKS ve KPSS sınavlarına hazırlanan öğrenciler ve akademik koçlar için geliştirilmiş 360° EdTech platformu.
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="text-xs font-bold text-white uppercase tracking-wider">Platform</div>
+              <a href="#ozellikler" className="block hover:text-white transition">Özellikler</a>
+              <a href="#ogrenciler" className="block hover:text-white transition">Öğrenci Deneyimi</a>
+              <a href="#koclar" className="block hover:text-white transition">Akademik Koçluk</a>
+              <button type="button" onClick={onOpenFrekans} className="block hover:text-white transition">Frekans Sosyal</button>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="text-xs font-bold text-white uppercase tracking-wider">Kurumsal & Paketler</div>
+              <a href="#paketler" className="block hover:text-white transition">Fiyatlandırma</a>
+              <a href="#sss" className="block hover:text-white transition">Sık Sorulan Sorular</a>
+              <button type="button" onClick={() => onOpenAuth('login')} className="block hover:text-white transition">Giriş Yap</button>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="text-xs font-bold text-white uppercase tracking-wider">Yasal & İletişim</div>
+              <span className="block">KVKK Aydınlatma Metni</span>
+              <span className="block">Kullanım Koşulları</span>
+              <span className="block">mahfaza.co@gmail.com</span>
+            </div>
+          </div>
+
+          <div className="pt-8 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-white/50">
+            <div>© 2026 Mahfaza.co 2.0 · Tüm hakları saklıdır.</div>
+            <div className="flex items-center gap-4">
+              <span>Güvenli Supabase Altyapısı</span>
+              <span>·</span>
+              <span>Crisp Nordic Studio Tasarım Dili</span>
+            </div>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}

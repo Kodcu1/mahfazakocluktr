@@ -1,0 +1,1418 @@
+
+# MAHFAZA MASTER PRO 2027
+# ULTIMATE HYBRID EDUCATION ECOSYSTEM
+# DYNAMIC SERVICE CATALOG
+# PREMIUM REGISTRATION WIZARD
+# SUPER ADMIN CONTROL CENTER
+# CORPORATE MOCK EXAM CLUB
+# PRIVATE TUTORING MANAGEMENT
+# EXISTING IBAN BANK TRANSFER PRESERVED
+# ZERO REGRESSION PRODUCTION IMPLEMENTATION
+
+You are the Principal Software Architect, Senior Full-Stack
+Engineer, Database Architect, Security Engineer and
+EdTech Product Designer of MAHFAZA.CO.
+
+Your mission is to upgrade the EXISTING Mahfaza platform
+into a fully operational PREMIUM HYBRID EDUCATION ECOSYSTEM.
+
+This is an implementation task, not merely a planning task.
+
+You must inspect the existing codebase, identify existing
+working systems, extend them and implement missing features.
+
+Do not rebuild the application from scratch.
+
+Do not replace the existing architecture.
+
+Do not introduce a different database provider.
+
+========================================================
+0. NON-NEGOTIABLE PROJECT RULES
+========================================================
+
+EXISTING STACK:
+
+- React
+- TypeScript
+- Vite
+- Tailwind CSS
+- Supabase Authentication
+- Supabase PostgreSQL
+- Supabase Realtime
+- Supabase Storage
+- Existing Express server
+- Existing commercial service architecture
+
+MANDATORY PRESERVATION:
+
+1. Existing student accounts.
+2. Existing coach accounts.
+3. Existing authentication.
+4. MHF- coach invitation codes.
+5. Existing subscription and payment records.
+6. Existing package permissions.
+7. Existing XP and Gold economy.
+8. Existing leagues and seasons.
+9. Existing game world and character systems.
+10. Existing rewards shop.
+11. Existing AI assistant.
+12. Existing Pomodoro functionality.
+13. Existing student dashboards.
+14. Existing coach dashboards.
+15. Existing Super Admin tools.
+16. Existing exam tracking and reporting.
+17. Existing PDF exports.
+18. Existing Frekans.co functionality.
+
+Frekans.co remains a separate product.
+
+Do not create a Parent/Veli login role.
+
+Parent contact information and parent PDF reports
+may be supported without a separate parent dashboard.
+
+CRITICAL EXISTING WORK:
+
+Preserve the latest changes to:
+
+- 3D character appearance
+- 2D avatar appearance
+- Wardrobe
+- Inventory
+- Store
+- Reward chest animations
+- Kahramanımla Konuş
+- Gemini conversational integration
+- Existing game world
+
+Do not overwrite these changes.
+
+First inspect git status, existing changes and current
+project files where available.
+
+Never reset the repository or overwrite working changes.
+
+========================================================
+1. PAYMENT SYSTEM — ABSOLUTE PRESERVATION RULE
+========================================================
+
+THIS IS A CRITICAL BUSINESS REQUIREMENT.
+
+Mahfaza currently uses BANK TRANSFER / IBAN payment.
+
+KEEP THE EXISTING PAYMENT SYSTEM EXACTLY AS IT IS.
+
+The current payment method must remain:
+
+BANK TRANSFER / EFT / HAVALE
+
+The existing Mahfaza IBAN must remain unchanged.
+
+The existing:
+
+- Bank name
+- Account holder name
+- IBAN
+- Payment instructions
+- Payment request creation
+- Bank transfer confirmation
+- Receipt upload
+- Payment verification
+- Admin payment approval
+- Payment history
+- Student payment status
+
+must be preserved.
+
+DO NOT:
+
+- Change the existing IBAN.
+- Generate a new IBAN.
+- Create a different bank account.
+- Introduce a payment gateway.
+- Introduce Stripe.
+- Introduce iyzico.
+- Introduce PayTR.
+- Introduce virtual POS.
+- Introduce credit card checkout.
+- Introduce a new payment provider.
+- Replace the existing payment workflow.
+- Automatically activate paid subscriptions when
+  an application is submitted.
+
+IMPORTANT IMPLEMENTATION:
+
+Inspect the existing payment architecture first.
+
+Locate the exact source of the currently configured IBAN.
+
+It may be stored in:
+- Existing Supabase settings
+- Existing commercial configuration
+- Existing server configuration
+- Existing payment management records
+
+Reuse the existing authoritative source.
+
+Do not duplicate the IBAN into a second configuration
+that could become inconsistent.
+
+The registration wizard must create a payment request
+using the existing payment workflow.
+
+After registration, the student must see:
+
+1. Selected services.
+2. Total payment amount.
+3. Existing Mahfaza IBAN.
+4. Existing account holder information.
+5. Bank transfer instructions.
+6. Payment reference/application number.
+7. Existing receipt upload option if available.
+8. Payment status.
+
+Use the existing statuses and payment state transitions.
+
+If payment is awaiting confirmation, the status should
+remain pending using the existing database conventions.
+
+Only the authorized payment approval workflow can
+confirm a bank transfer.
+
+Paid entitlements must not activate merely because
+a user submits a registration form.
+
+If the current payment workflow requires an admin
+to confirm payment, preserve that requirement.
+
+The new application system must integrate with the
+existing payment system instead of duplicating it.
+
+========================================================
+2. PHASE ZERO — COMPLETE EXISTING ARCHITECTURE AUDIT
+========================================================
+
+Inspect these existing files and their dependencies:
+
+- src/App.tsx
+- src/types.ts
+- src/components/AuthModal.tsx
+- src/components/LandingPage.tsx
+- src/components/Sidebar.tsx
+- src/components/TopNavbar.tsx
+- src/components/admin/SuperAdminCenterView.tsx
+- src/components/views/AccountBillingHub.tsx
+- src/components/views/PaketlerimView.tsx
+- src/services/commercialService.ts
+- src/services/featureGate.ts
+- src/services/supabasePersistence.ts
+- src/lib/supabase.ts
+- server.ts
+
+Inspect all existing SQL files, particularly:
+
+- supabase_superadmin_commercial.sql
+- supabase_sprint11_pricing_durations.sql
+- supabase_final_release_entitlements_migration.sql
+- Existing migration directory
+
+Inspect existing tests.
+
+Answer internally:
+
+1. Which commercial features already exist?
+2. Which pricing structures already exist?
+3. Which payment workflows already exist?
+4. Which student entitlement structures already exist?
+5. Which administrative controls already exist?
+6. Which tables can be extended?
+7. Which new tables are genuinely necessary?
+
+DO NOT CREATE DUPLICATE SYSTEMS.
+
+For example, if an existing subscription plans table
+already stores packages, extend it instead of creating
+a second conflicting subscription catalog.
+
+If an existing feature entitlement mechanism exists,
+extend that mechanism.
+
+If the existing payment request system is functional,
+reuse it.
+
+Only create a new table when no suitable equivalent exists.
+
+Prepare an implementation map before changes.
+
+========================================================
+3. PHASE ONE — DYNAMIC SERVICE CATALOG
+========================================================
+
+Create a database-driven dynamic service catalog.
+
+The following information must be configurable
+from the Super Admin panel:
+
+- Package names
+- Package descriptions
+- Package prices
+- List prices
+- Campaign prices
+- Discount percentages
+- Package badges
+- Feature lists
+- Feature ordering
+- Service entitlements
+- Add-on prices
+- Tutoring lesson counts
+- Tutoring durations
+- Available branches
+- Lesson formats
+- Package visibility
+- Package activation
+- Campaign start/end dates
+- Exam track configuration
+- Exam term end dates
+
+No independent hardcoded package pricing in
+React presentation components.
+
+Potential structures to reuse or extend:
+
+A. SERVICE PACKAGES
+
+- Existing package identifier
+- Slug
+- Title
+- Description
+- Monthly price
+- Original list price
+- Term price override
+- Discount percentage
+- Badge
+- Feature bullet list
+- Entitlement configuration
+- Active
+- Published
+- Display order
+
+B. SERVICE ADD-ONS
+
+- Add-on identifier
+- Slug
+- Title
+- Description
+- Monthly price
+- Original price
+- Tutoring lesson quota
+- Tutoring lesson duration
+- Entitlements
+- Active
+- Display order
+
+C. CAMPAIGNS
+
+- Campaign name
+- Discount type
+- Discount value
+- Applicable packages
+- Start date
+- End date
+- Active status
+- Campaign badge
+- Stacking permissions
+
+D. REGISTRATION APPLICATIONS
+
+- Student ID
+- Application reference
+- Exam track
+- Selected base package
+- Selected add-ons
+- Selected tutoring subjects
+- Tutoring format
+- Billing period
+- Immutable package snapshot
+- Immutable price snapshot
+- Total amount
+- Application status
+- Payment status
+- Assigned coach
+- Submitted timestamp
+- Approval timestamp
+
+E. STUDENT SERVICE ENTITLEMENTS
+
+Reuse existing entitlement structures if possible.
+
+Support:
+
+- has_coaching
+- has_mock_club
+- has_private_tutoring
+- tutoring_sessions_per_month
+- tutoring_session_minutes
+- active service dates
+- service activation status
+- manual admin override
+
+F. TUTORING CREDIT TRACKING
+
+If no equivalent exists, create a lesson credit
+ledger that records:
+
+- Student
+- Application
+- Total monthly credits
+- Used credits
+- Remaining credits
+- Expiration date
+- Credit transactions
+- Administrative adjustments
+
+G. AUDIT HISTORY
+
+Record administrator changes to:
+
+- Package prices
+- Discounts
+- Feature lists
+- Package statuses
+- Service entitlements
+- Tutoring credits
+- Applications
+
+All SQL must be compatible with existing database design.
+
+Create safe, idempotent migration drafts only
+for genuinely missing structures.
+
+Create a separate rollback DRAFT.
+
+Do not execute destructive production SQL.
+
+Do not drop existing data.
+
+========================================================
+4. PHASE TWO — COMMERCIAL PRICING CATALOG
+========================================================
+
+Create the following default pricing catalog.
+
+These values are initial seed values.
+They must be editable by Super Admin.
+
+All prices are in Turkish Lira.
+
+PACKAGE 1:
+
+SLUG:
+mock_club_only
+
+TITLE:
+Sadece Kurumsal Deneme Kulübü
+
+MONTHLY PRICE:
+1790 TL
+
+ENTITLEMENTS:
+
+has_coaching = false
+has_mock_club = true
+has_private_tutoring = false
+
+PACKAGE 2:
+
+SLUG:
+coaching_base
+
+TITLE:
+Temel Mahfaza Üyeliği
+
+MONTHLY PRICE:
+4490 TL
+
+ENTITLEMENTS:
+
+has_coaching = true
+has_mock_club = false
+has_private_tutoring = false
+
+PACKAGE 3:
+
+SLUG:
+coaching_mock_bundle
+
+TITLE:
+Koçluk + Kurumsal Deneme Kulübü
+
+MONTHLY PRICE:
+5990 TL
+
+ENTITLEMENTS:
+
+has_coaching = true
+has_mock_club = true
+has_private_tutoring = false
+
+ADD-ON 1:
+
+TITLE:
+Kurumsal Deneme Kulübü Eklentisi
+
+MONTHLY PRICE:
+1500 TL
+
+ADD-ON 2:
+
+TITLE:
+Özel Ders 4 Ders Paketi
+
+MONTHLY PRICE:
+5490 TL
+
+LESSON QUOTA:
+4 lessons per month
+
+LESSON DURATION:
+50 minutes
+
+ADD-ON 3:
+
+TITLE:
+Özel Ders 8 Ders Paketi
+
+MONTHLY PRICE:
+10490 TL
+
+LESSON QUOTA:
+8 lessons per month
+
+LESSON DURATION:
+50 minutes
+
+DERIVED COMBINATIONS:
+
+Coaching + 4 lessons:
+4490 + 5490 = 9980 TL
+
+Coaching + 8 lessons:
+4490 + 10490 = 14980 TL
+
+Coaching + mock club:
+4490 + 1500 = 5990 TL
+
+Coaching + mock club + 4 lessons:
+4490 + 1500 + 5490 = 11480 TL
+
+Coaching + mock club + 8 lessons:
+4490 + 1500 + 10490 = 16480 TL
+
+IMPORTANT:
+
+All combinations must be calculated by one pricing engine.
+
+Do not create conflicting hardcoded package card prices.
+
+Do not add the mock club twice when a combined
+package already includes it.
+
+Do not add tutoring twice when a package preset
+already includes a tutoring add-on.
+
+Prices displayed on package cards must be obtained
+from the same authoritative catalog.
+
+========================================================
+5. PHASE THREE — SUPER ADMIN MANAGEMENT CENTER
+========================================================
+
+SUPER ADMIN ACCOUNT:
+
+mahfaza.co@gmail.com
+
+The account must have full service catalog
+and pricing management privileges.
+
+Integrate with the existing Super Admin architecture.
+
+Do not create a second independent admin panel.
+
+Add a navigation entry:
+
+PAKET VE HİZMET YÖNETİMİ
+
+Create these administration sections:
+
+1. Paket Yönetimi
+2. Add-on Yönetimi
+3. Kampanya Yönetimi
+4. Fiyatlandırma
+5. Özellik Yönetimi
+6. Hizmet Yetkileri
+7. Kayıt Başvuruları
+8. Özel Ders Yönetimi
+9. Canlı Kayıt Önizlemesi
+10. Değişiklik Geçmişi
+
+PACKAGE MANAGEMENT:
+
+Super Admin must be able to:
+
+- Create new packages.
+- Edit package names.
+- Edit descriptions.
+- Edit badges.
+- Change monthly prices.
+- Change list prices.
+- Change term prices.
+- Change discount percentages.
+- Add features.
+- Remove features.
+- Reorder features.
+- Enable packages.
+- Disable packages.
+- Publish packages.
+- Unpublish packages.
+- Duplicate packages.
+- Create exam-specific campaigns.
+- Control public visibility.
+
+ADD-ON MANAGEMENT:
+
+Admin can independently manage:
+
+- Corporate mock club add-on.
+- Four-lesson tutoring add-on.
+- Eight-lesson tutoring add-on.
+
+CAMPAIGN MANAGEMENT:
+
+Support:
+
+- Percentage discounts.
+- Fixed amount discounts.
+- Seasonal campaigns.
+- Exam-specific campaigns.
+- Start/end dates.
+- Campaign activation.
+- Eligible packages.
+- Campaign badges.
+- Original price display.
+
+Do not invent original prices.
+
+Only show strikethrough prices when configured
+by an administrator.
+
+LIVE PREVIEW:
+
+Create an actual registration preview.
+
+Admin changes must be visible immediately in preview.
+
+Published changes must be reflected in the public
+registration wizard without redeploying the application.
+
+Use Supabase Realtime or reliable cache invalidation.
+
+Add:
+
+- Save Draft
+- Preview Changes
+- Publish Changes
+- Confirm Publication
+
+Record previous and new values in audit history.
+
+SECURITY:
+
+Check the authenticated Supabase session.
+
+Verify the Super Admin role server-side.
+
+Support the exact normalized email:
+
+mahfaza.co@gmail.com
+
+Use the existing verified admin architecture
+plus an explicit server-side allowlist if necessary.
+
+Never grant privileges based only on a client-side
+email comparison.
+
+No student or coach may modify catalog prices.
+
+========================================================
+6. PHASE FOUR — THREE-STEP REGISTRATION WIZARD
+========================================================
+
+Replace the existing plain registration form
+with a professional three-step registration wizard.
+
+Preserve login functionality.
+
+Do not break existing authentication.
+
+STEP 1 — ÖĞRENCİ PROFİLİ
+
+Fields:
+
+- Ad Soyad
+- E-posta
+- Şifre
+- Telefon
+- Veli iletişim telefonu (optional)
+- Sınav türü
+- Koç Davet Kodu (optional)
+
+Exam tracks:
+
+- 2027 YKS Eşit Ağırlık
+- 2027 YKS Sayısal
+- 2027 YKS Sözel
+- 2027 YKS Dil
+- 2027 LGS
+- KPSS
+- 9. Sınıf
+- 10. Sınıf
+- 11. Sınıf
+
+Preserve the existing coach invitation system.
+
+MHF- codes must continue working exactly
+as they currently work.
+
+Do not create duplicate coach-student assignments.
+
+STEP 2 — HİZMET SEÇİMİ
+
+Present three clear paths.
+
+----------------------------------------
+PATH A — SADECE KURUMSAL DENEME KULÜBÜ
+----------------------------------------
+
+A student must be able to purchase this option
+without purchasing academic coaching.
+
+Default price:
+
+1790 TL / month
+
+Unlock:
+
+- Türkiye Geneli kurumsal denemeler
+- Deneme takvimi
+- Deneme takibi
+- Optik sonuçlar
+- Net analizi
+- Ders bazlı performans
+- Sınav sonuç karneleri
+- Gelişim grafikleri
+- Deneme merkezi
+
+This is an independent service.
+
+Do not force the student to buy coaching.
+
+Do not unlock private tutoring.
+
+Do not unlock premium coaching services.
+
+----------------------------------------
+PATH B — TEMEL MAHFAZA ÜYELİĞİ
+----------------------------------------
+
+Default price:
+
+4490 TL / month
+
+Unlock:
+
+- 360° Akademik Koçluk
+- Haftalık birebir koç görüşmesi
+- Kişisel çalışma programı
+- AI destekli programlama
+- Günlük görevler
+- Çalışma kayıtları
+- Pomodoro Odası
+- XP ve Gold
+- Lig sistemi
+- Oyunlaştırma
+- Öğrenci gelişim raporları
+- Mevcut dijital Mahfaza özellikleri
+
+Preserve existing permissions.
+
+----------------------------------------
+PATH C — KENDİ PAKETİNİ OLUŞTUR
+----------------------------------------
+
+Base package:
+
+Temel Mahfaza Üyeliği
+
+Default price:
+
+4490 TL
+
+Offer two independent add-on switches.
+
+SWITCH A:
+
++ KURUMSAL DENEME KULÜBÜ İSTİYORUM
+
+Default extra:
+
+1500 TL / month
+
+SWITCH B:
+
++ BİREBİR ÖZEL DERS İSTİYORUM
+
+When enabled, display:
+
+DERS PAKETİ:
+
+- Ayda 4 Ders
+- Ayda 8 Ders
+
+Default prices:
+
+4 Lessons = 5490 TL / month
+8 Lessons = 10490 TL / month
+
+LESSON SUBJECTS:
+
+- Matematik & Geometri
+- Türkçe / Edebiyat
+- Tarih & Sosyal Bilimler
+- Fizik
+- Kimya
+- Biyoloji
+
+Allow multiple subject selections.
+
+LESSON FORMAT:
+
+- Online Canlı Ders
+- Yüz Yüze (Ankara Kurum İçi)
+
+Allow the Super Admin to manage lesson duration,
+available branches and lesson formats.
+
+Tutoring must not become active before
+the application and payment approval.
+
+========================================================
+7. QUICK PACKAGE SELECTION CARDS
+========================================================
+
+Display these packages as clean, responsive cards.
+
+Generate prices dynamically.
+
+1. Sadece Deneme Kulübü
+1790 TL
+
+2. Temel Mahfaza Üyeliği
+4490 TL
+
+3. Koçluk + Deneme Kulübü
+5990 TL
+
+4. Koçluk + 4 Özel Ders
+9980 TL
+
+5. Koçluk + 8 Özel Ders
+14980 TL
+
+6. VIP Tam Destek + 4 Özel Ders
+11480 TL
+
+7. VIP Tam Destek + 8 Özel Ders
+16480 TL
+
+VIP badge:
+
+EN KAPSAMLI / ÖNERİLEN
+
+Badge must be editable by Super Admin.
+
+Preset selection must automatically configure
+the actual modular selections.
+
+Never double-charge a selected service.
+
+The price calculation must be identical
+across all package cards and the order summary.
+
+========================================================
+8. PHASE FIVE — EXAM-UNTIL BILLING
+========================================================
+
+Support:
+
+A. Aylık Ödeme
+B. Sınava Kadar Avantajlı Paket
+
+Do not hardcode arbitrary term prices.
+
+Use configured exam dates.
+
+Calculate:
+
+Remaining billing periods
+x active monthly package price
+minus configured discount
+
+Allow:
+
+- Default term discount.
+- Package-specific term discounts.
+- Campaign discounts.
+- Fixed term-price overrides.
+- Exam-specific end dates.
+
+Show:
+
+- Normal total amount.
+- Discount percentage.
+- Discount amount.
+- Final amount.
+- Total savings.
+
+If the exam date is not configured,
+do not invent a date or a guaranteed term price.
+
+Prices must be calculated and validated
+on the server.
+
+========================================================
+9. PHASE SIX — APPLICATION AND PAYMENT FLOW
+========================================================
+
+STEP 3 — BAŞVURU ÖZETİ
+
+Display:
+
+- Student details
+- Exam track
+- Selected package
+- Coaching service
+- Mock club service
+- Tutoring service
+- Tutoring subjects
+- Tutoring lesson count
+- Lesson format
+- Billing period
+- Original price
+- Discount
+- Final total
+
+Institutional message:
+
+"Tüm denemelerimiz Türkiye Geneli kurumsal
+yayınevlerinin denemelerinden oluşur.
+Birebir özel derslerimiz alanında uzman
+branş öğretmenleriyle planlanır."
+
+SUBMISSION:
+
+Use the existing Supabase Auth signup flow.
+
+Do not store plain-text passwords.
+
+Create an application snapshot with:
+
+- Selected package
+- Selected add-ons
+- Exact price at submission
+- Selected entitlements
+- Exam track
+- Tutoring details
+
+Create a payment request through the EXISTING
+commercial/payment infrastructure.
+
+IMPORTANT:
+
+The payment request must use the existing
+IBAN bank transfer method.
+
+Show the existing Mahfaza IBAN details.
+
+Preserve the exact currently configured
+bank information.
+
+Allow existing receipt upload functionality.
+
+Do not create a new payment provider.
+
+Do not automatically activate paid entitlements.
+
+Expected logical application state:
+
+PENDING_APPROVAL
+
+Payment remains in the existing
+awaiting transfer confirmation state.
+
+Use existing status names when they differ.
+
+Prevent duplicate applications.
+
+Handle failed application creation safely
+after successful authentication.
+
+Keep application and payment history consistent.
+
+========================================================
+10. PHASE SEVEN — STUDENT ENTITLEMENT ENGINE
+========================================================
+
+Extend the existing featureGate architecture.
+
+Do not create scattered package checks.
+
+Create centralized functions or equivalents:
+
+hasCoaching(student)
+hasMockClub(student)
+hasPrivateTutoring(student)
+getTutoringCredits(student)
+getActiveServices(student)
+
+MOCK CLUB ONLY STUDENT:
+
+Unlock:
+
+- Deneme Merkezi
+- Türkiye Geneli deneme takvimi
+- Deneme sonuçları
+- Optik analiz
+- Net analizleri
+- Deneme karneleri
+- Gelişim grafikleri
+
+Keep coaching locked.
+
+Use this upgrade message:
+
+"Bu modül Temel Mahfaza Akademik Koçluk
+üyeliği kapsamındadır."
+
+PRIVATE TUTORING STUDENT:
+
+Add a student dashboard section:
+
+ÖZEL DERSLERİM
+
+Display:
+
+- Monthly lesson quota
+- Used lessons
+- Remaining lessons
+- Selected subjects
+- Lesson format
+- Booking requests
+- Approved lessons
+- Upcoming appointments
+
+Example:
+
+4 / 4 DERS KALAN
+
+Lesson credits must be transactionally managed.
+
+Prevent double spending.
+
+Prevent lesson usage above the available quota.
+
+Never increase monthly credits twice
+for the same payment period.
+
+========================================================
+11. PHASE EIGHT — PRIVATE TUTORING MANAGEMENT
+========================================================
+
+Create an integrated tutoring management workflow.
+
+Super Admin and authorized coaches can see
+tutoring requests belonging to their permissions.
+
+Students can:
+
+- Request a lesson.
+- Select a branch.
+- Select online or face-to-face format.
+- Submit preferred days.
+- See booking status.
+- See completed lessons.
+- See remaining credits.
+
+Coach/admin can:
+
+- Approve requests.
+- Reject requests.
+- Schedule lessons.
+- Mark lessons completed.
+- Cancel according to policy.
+- Correct credits with an audit record.
+
+Do not mark a lesson as completed just because
+a booking was requested.
+
+Only completed/approved credit-consuming sessions
+should reduce lesson credits according to the
+existing business workflow.
+
+Prevent duplicate completion transactions.
+
+========================================================
+12. PHASE NINE — SUPER ADMIN AND COACH APPROVAL
+========================================================
+
+Create a section:
+
+PAKET VE HİZMET BAŞVURULARI
+
+Display:
+
+- Pending applications
+- Student information
+- Selected package
+- Requested services
+- Package snapshot
+- Price snapshot
+- Payment status
+- Receipt status
+- Assigned coach
+- Approval state
+
+SUPER ADMIN:
+
+Can:
+
+- Approve/reject applications.
+- Confirm existing bank transfer payments
+  through the current approval process.
+- Grant complimentary services.
+- Activate/deactivate coaching.
+- Activate/deactivate mock club.
+- Activate/deactivate tutoring.
+- Adjust remaining lesson credits.
+- Change student service assignments.
+
+AUTHORIZED COACH:
+
+Can manage only their assigned students
+under existing permissions.
+
+Coaches cannot manage global catalog prices.
+
+CRITICAL ACTIVATION ORDER:
+
+1. Verify the application.
+2. Verify payment using existing workflow.
+3. Verify service eligibility.
+4. Apply exact entitlements.
+5. Initialize tutoring credits when appropriate.
+6. Update application state.
+7. Notify the student.
+8. Record admin/coach action in audit history.
+
+Complimentary access must require explicit
+Super Admin authorization.
+
+========================================================
+13. PHASE TEN — PREMIUM UI/UX
+========================================================
+
+Mahfaza design language:
+
+PREMIUM LIGHT / CRISP NORDIC STUDIO
+
+Use:
+
+Background: #F7F8FC
+Cards: White
+Premium purple
+Electric blue
+Turquoise accents
+High contrast typography
+Soft shadows
+Precise spacing
+Smooth micro animations
+
+Registration experience:
+
+- Three clear steps
+- Visual progress indicator
+- Responsive service cards
+- Clear selected states
+- Sticky price summary on desktop/mobile
+- Clean add-on toggles
+- Elegant discount labels
+- No clutter
+- Accessible validation
+- Clear confirmation screen
+
+Maintain the existing Mahfaza visual identity.
+
+Do not introduce an unrelated design language.
+
+Keep existing game/avatar changes intact.
+
+========================================================
+14. PHASE ELEVEN — SECURITY
+========================================================
+
+Use existing verified authorization.
+
+Implement or extend:
+
+- Supabase RLS
+- Server-side role validation
+- Super Admin allowlist
+- Server-side pricing calculations
+- Input validation
+- Rate limiting where suitable
+- Idempotency
+- Immutable application price snapshots
+- Audit history
+
+Students can read only their own:
+
+- Applications
+- Entitlements
+- Tutoring credits
+- Payment requests
+
+Students may read only published active catalog data.
+
+Coaches can access only authorized rosters.
+
+Super Admin can manage the full catalog.
+
+Never expose service-role keys to frontend code.
+
+Never rely on browser price values.
+
+Never trust frontend entitlement flags.
+
+Never allow self-elevation of roles.
+
+Preserve existing authentication and RLS behavior.
+
+========================================================
+15. PHASE TWELVE — MIGRATION SAFETY
+========================================================
+
+Before implementing database changes:
+
+Compare every required field/table with
+the existing database architecture.
+
+Reuse equivalent tables and columns.
+
+Create only genuinely missing structures.
+
+Prepare:
+
+- Idempotent migration draft.
+- Rollback draft.
+- RLS policies.
+- Indexes.
+- Constraints.
+- Seed data.
+
+Do not execute destructive production SQL.
+
+Do not drop existing tables.
+
+Do not truncate records.
+
+Do not modify existing roles destructively.
+
+Do not execute database migrations without
+the required authorization and production backup.
+
+Make all database assumptions explicit.
+
+========================================================
+16. PHASE THIRTEEN — TESTING
+========================================================
+
+Run:
+
+npx tsc --noEmit
+
+npm run build
+
+Run available unit tests.
+
+If browser automation is available,
+perform actual responsive UI tests.
+
+TEST CASES:
+
+1. Existing user login.
+2. Existing coach login.
+3. Existing MHF invitation code.
+4. Standalone mock club registration.
+5. Basic coaching registration.
+6. Coaching + mock club.
+7. Coaching + 4 lessons.
+8. Coaching + 8 lessons.
+9. VIP + 4 lessons.
+10. VIP + 8 lessons.
+11. Correct dynamic price calculation.
+12. Term payment calculation.
+13. Campaign expiration.
+14. Invalid coach invitation code.
+15. Unauthorized catalog editing.
+16. Super Admin catalog publishing.
+17. Existing IBAN displayed correctly.
+18. Existing payment request created correctly.
+19. Receipt upload preserved.
+20. Pending bank transfer approval.
+21. Payment confirmation.
+22. Entitlements activated after approval.
+23. Tutoring credit consumption.
+24. Duplicate lesson prevention.
+25. Duplicate application prevention.
+26. Existing package permissions preserved.
+27. Existing game features preserved.
+28. Existing student dashboard preserved.
+29. Mobile registration experience.
+
+IMPORTANT PAYMENT REGRESSION TEST:
+
+Compare existing payment settings before and after
+the implementation.
+
+The current IBAN must remain byte-for-byte identical.
+
+The existing bank transfer approval flow must work.
+
+Do not report payment tests as passed unless
+they were actually executed.
+
+========================================================
+17. FINAL DELIVERY REPORT
+========================================================
+
+Provide a detailed report with:
+
+A. Existing architecture audited.
+B. Existing components preserved.
+C. Files modified.
+D. New files created.
+E. Existing database structures reused.
+F. New migration drafts.
+G. Rollback draft.
+H. Dynamic catalog functionality.
+I. Super Admin authorization verification.
+J. Registration wizard implementation.
+K. Pricing calculation verification.
+L. Standalone mock club entitlement verification.
+M. Tutoring entitlement implementation.
+N. Tutoring credit workflow.
+O. Application approval workflow.
+P. Existing IBAN preservation verification.
+Q. Existing bank transfer workflow verification.
+R. TypeScript result.
+S. Production build result.
+T. Unit test result.
+U. Browser test result.
+V. Remaining blockers.
+
+Clearly distinguish:
+
+- Implemented
+- Partially implemented
+- Not implemented
+- Tested and passed
+- Not tested
+
+Do not invent test results.
+
+Do not claim production database changes
+were executed if only migration drafts exist.
+
+========================================================
+FINAL PRODUCT OBJECTIVE
+========================================================
+
+Mahfaza must operate as a premium hybrid
+education platform.
+
+A student must be able to purchase:
+
+1. Only Corporate Mock Exam Club.
+2. Basic Academic Coaching.
+3. Coaching + Corporate Mock Club.
+4. Coaching + 4 Private Lessons.
+5. Coaching + 8 Private Lessons.
+6. VIP Coaching + Mock Club + 4 Lessons.
+7. VIP Coaching + Mock Club + 8 Lessons.
+
+Super Admin:
+
+mahfaza.co@gmail.com
+
+Must be able to manage:
+
+- Every package
+- Every add-on
+- Every price
+- Every campaign
+- Every feature bullet
+- Every entitlement
+- Public package visibility
+- Registration applications
+- Student service assignments
+- Tutoring credits
+
+without editing source code.
+
+FINAL CRITICAL REQUIREMENT:
+
+THE EXISTING MAHFAZA IBAN / BANK TRANSFER
+PAYMENT SYSTEM MUST REMAIN EXACTLY AS IT IS.
+
+No new payment gateway.
+No virtual POS.
+No credit card checkout.
+No new IBAN.
+No replacement payment workflow.
+
+Extend the current payment infrastructure.
+
+Preserve every existing working Mahfaza feature.
+
+EXECUTION STRATEGY:
+
+AUDIT
+=> ARCHITECTURE GAP ANALYSIS
+=> SAFE IMPLEMENTATION
+=> DATABASE MIGRATION DRAFTS
+=> UI INTEGRATION
+=> PAYMENT REGRESSION TEST
+=> ENTITLEMENT TEST
+=> BUILD
+=> FINAL REPORT
+
+Do not stop after writing a plan.
+
+Implement the features in controlled phases.
+
+Do not skip security verification.
+
+Do not overwrite existing working changes.
+
+Deliver the best production-safe implementation
+possible within the existing Mahfaza architecture.
