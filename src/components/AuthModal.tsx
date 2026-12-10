@@ -20,15 +20,21 @@ import {
   Check,
   ArrowLeft,
   Sparkles,
+  Package,
+  MapPin,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
+  BillingTermMonths,
+  CoachingBoxField,
   CommercialAddonId,
   CommercialBasePlanId,
   CommercialBillingTerm,
   CommercialServiceCatalog,
+  LandingPreselectedPlan,
   PaymentRequest,
   PaymentSettings,
+  SubscriptionPlan,
   UserRole,
 } from '../types';
 import {
@@ -36,11 +42,22 @@ import {
   DEFAULT_COMMERCIAL_SERVICE_CATALOG,
   normalizeCommercialServiceCatalog,
 } from '../config/commercialCatalog';
-import { formatPlanPrice } from '../services/featureGate';
+import {
+  BILLING_TERM_META,
+  BILLING_TERM_OPTIONS,
+  COACHING_BOX_FIELD_OPTIONS,
+  DEFAULT_SUBSCRIPTION_PLANS,
+  formatPlanPrice,
+  getPlanTermPricingBreakdown,
+  mergeWithCanonicalPlans,
+} from '../services/featureGate';
 import {
   ALLOWED_RECEIPT_MIMES,
+  createHavalePaymentRequest,
   createModularHavaleOrder,
   DEFAULT_PAYMENT_SETTINGS,
+  embedCoachingBoxMetaInNote,
+  loadPublicSubscriptionPlans,
   MAX_RECEIPT_BYTES,
   uploadPaymentReceiptFile,
 } from '../services/commercialService';
@@ -50,6 +67,8 @@ interface AuthModalProps {
   onClose: () => void;
   initialMode?: 'login' | 'register';
   initialInviteCode?: string | null;
+  preselectedPlan?: LandingPreselectedPlan | null;
+  plans?: SubscriptionPlan[];
   onLoginSuccess: (user: any, role?: UserRole) => void;
   onQuickDemo?: (role: UserRole) => void;
 }
@@ -59,6 +78,8 @@ export function AuthModal({
   onClose,
   initialMode = 'login',
   initialInviteCode = null,
+  preselectedPlan = null,
+  plans: propPlans,
   onLoginSuccess,
   onQuickDemo,
 }: AuthModalProps) {
@@ -94,8 +115,16 @@ export function AuthModal({
   // 3-Step Student Registration Wizard State
   const [studentWizardStep, setStudentWizardStep] = useState<1 | 2 | 3>(1);
   const [catalog, setCatalog] = useState<CommercialServiceCatalog>(DEFAULT_COMMERCIAL_SERVICE_CATALOG);
+  const [livePlans, setLivePlans] = useState<SubscriptionPlan[]>(() =>
+    mergeWithCanonicalPlans(propPlans || DEFAULT_SUBSCRIPTION_PLANS)
+  );
   const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(DEFAULT_PAYMENT_SETTINGS);
-  const [selectedPlanOption, setSelectedPlanOption] = useState<'free' | CommercialBasePlanId>('free');
+  const [selectedPlanOption, setSelectedPlanOption] = useState<
+    'free' | 'landing_plan' | CommercialBasePlanId
+  >('free');
+  const [preselectedTerm, setPreselectedTerm] = useState<BillingTermMonths>(3);
+  const [preselectedBoxField, setPreselectedBoxField] = useState<CoachingBoxField>('SAY');
+  const [preselectedBoxAddress, setPreselectedBoxAddress] = useState('');
   const [wizardMockAddon, setWizardMockAddon] = useState(false);
   const [wizardTutoringTier, setWizardTutoringTier] = useState<'none' | 'tutoring_4x50' | 'tutoring_8x50'>('none');
   const [wizardBillingTerm, setWizardBillingTerm] = useState<CommercialBillingTerm>('3m');
@@ -170,17 +199,45 @@ export function AuthModal({
     setDemoGateRole(null);
     setDemoPasswordInput('');
     setDemoPasswordError(null);
+    if (preselectedPlan) {
+      setRole(preselectedPlan.roleTarget);
+      setPreselectedTerm(preselectedPlan.termMonths);
+      setPreselectedBoxField(preselectedPlan.boxField || 'SAY');
+      setPreselectedBoxAddress(preselectedPlan.shippingAddress || '');
+      if (preselectedPlan.boxField === 'KPSS') {
+        setExamType('KPSS');
+      }
+      const isFreeSelected =
+        preselectedPlan.planKey === 'student_free' || preselectedPlan.planKey === 'coach_free';
+      setSelectedPlanOption(isFreeSelected ? 'free' : 'landing_plan');
+    } else {
+      setSelectedPlanOption('free');
+    }
     if (initialInviteCode) {
       setInviteCodeInput(initialInviteCode.trim().toUpperCase());
       setRole('student');
       verifyInviteCode(initialInviteCode.trim().toUpperCase());
     }
-  }, [initialMode, isOpen, initialInviteCode]);
+  }, [initialMode, isOpen, initialInviteCode, preselectedPlan]);
+
+  useEffect(() => {
+    if (propPlans && propPlans.length > 0) {
+      setLivePlans(mergeWithCanonicalPlans(propPlans));
+    }
+  }, [propPlans]);
 
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
     void (async () => {
+      try {
+        const fetchedPlans = await loadPublicSubscriptionPlans();
+        if (active && fetchedPlans.length > 0) {
+          setLivePlans(mergeWithCanonicalPlans(fetchedPlans));
+        }
+      } catch {
+        // default plans kept
+      }
       try {
         const resp = await fetch('/api/commercial/catalog');
         if (resp.ok) {
@@ -244,6 +301,13 @@ export function AuthModal({
 
   if (!isOpen) return null;
 
+  const resolvedPreselectedPlan = preselectedPlan
+    ? livePlans.find((p) => p.plan_key === preselectedPlan.planKey) || null
+    : null;
+  const preselectedBreakdown = resolvedPreselectedPlan
+    ? getPlanTermPricingBreakdown(resolvedPreselectedPlan, preselectedTerm)
+    : null;
+
   const wizardAddonIds: CommercialAddonId[] = (() => {
     const list: CommercialAddonId[] = [];
     if (wizardMockAddon && selectedPlanOption === 'coaching_base') {
@@ -256,7 +320,7 @@ export function AuthModal({
   })();
 
   const wizardQuote =
-    selectedPlanOption === 'free'
+    selectedPlanOption === 'free' || selectedPlanOption === 'landing_plan'
       ? null
       : calculateCommercialQuote({
           catalog,
@@ -415,8 +479,65 @@ export function AuthModal({
             }
           }
 
+          // If student chose a paid flagship/subscription plan from Landing Page in Step 2
+          if (
+            role === 'student' &&
+            selectedPlanOption === 'landing_plan' &&
+            resolvedPreselectedPlan &&
+            preselectedBreakdown &&
+            !preselectedBreakdown.isFree
+          ) {
+            if (hasSession) {
+              const composedNote =
+                resolvedPreselectedPlan.plan_key === 'coaching_box'
+                  ? embedCoachingBoxMetaInNote(wizardNote, {
+                      boxField: preselectedBoxField,
+                      shippingAddress: preselectedBoxAddress.trim() || undefined,
+                    })
+                  : wizardNote;
+              const orderRes = await createHavalePaymentRequest({
+                userId: authUser.id,
+                userEmail: email.trim(),
+                userName: fullName.trim(),
+                role: 'student',
+                plan: resolvedPreselectedPlan,
+                termMonths: preselectedTerm,
+                userNote: composedNote,
+              });
+              if (orderRes.ok && orderRes.request) {
+                setCreatedOrder(orderRes.request);
+              } else if (!orderRes.ok) {
+                setInfoMsg(
+                  `Hesabınız oluşturuldu ancak sipariş kaydı başlatılamadı (${orderRes.error}). Panele girip Paketlerim üzerinden Havale/EFT talebi oluşturabilirsiniz.`
+                );
+              }
+            } else {
+              setInfoMsg(
+                'Hesabınız oluşturuldu. Giriş yaptıktan sonra Paketlerim sekmesinden seçtiğiniz paket için Havale/EFT talebini tamamlayabilirsiniz.'
+              );
+            }
+
+            setPendingSessionUser({
+              user: authUser,
+              role,
+              hasSession,
+            });
+            if (matchFailureError) {
+              setInfoMsg(
+                `Hesabınız oluşturuldu (Koç davet kodu notu: ${matchFailureError}). Aşağıdaki ödeme bilgilerini inceleyip panele geçebilirsiniz.`
+              );
+            }
+            setStudentWizardStep(3);
+            return;
+          }
+
           // If student chose a paid modular track in Step 2, create the Havale/EFT order & move to Step 3
-          if (role === 'student' && selectedPlanOption !== 'free' && wizardQuote) {
+          if (
+            role === 'student' &&
+            selectedPlanOption !== 'free' &&
+            selectedPlanOption !== 'landing_plan' &&
+            wizardQuote
+          ) {
             if (hasSession) {
               const orderRes = await createModularHavaleOrder({
                 userId: authUser.id,
@@ -797,6 +918,34 @@ export function AuthModal({
                 </div>
 
                 <div className="space-y-2">
+                  {resolvedPreselectedPlan && preselectedBreakdown && !preselectedBreakdown.isFree && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPlanOption('landing_plan')}
+                      className={`w-full p-3 rounded-xl border text-left transition flex items-center justify-between gap-2 ${
+                        selectedPlanOption === 'landing_plan'
+                          ? 'bg-[#F0FDFA] border-[#0F766E] ring-1 ring-[#0F766E]'
+                          : 'bg-[#F9FAFB] border-[#E5E7EB]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 font-bold text-[#111827]">
+                          <Package className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+                          <span className="truncate">{resolvedPreselectedPlan.name}</span>
+                        </div>
+                        <div className="text-[11px] text-[#6B7280] truncate">
+                          {BILLING_TERM_META[preselectedTerm].label}
+                          {resolvedPreselectedPlan.plan_key === 'coaching_box'
+                            ? ` · Alan: ${preselectedBoxField}`
+                            : ''}
+                        </div>
+                      </div>
+                      <span className="font-extrabold text-[#0F766E] tabular-nums shrink-0">
+                        {formatPlanPrice(preselectedBreakdown.totalPrice)}
+                      </span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => setSelectedPlanOption('free')}
@@ -843,7 +992,88 @@ export function AuthModal({
                     })}
                 </div>
 
-                {selectedPlanOption !== 'free' && (
+                {selectedPlanOption === 'landing_plan' && resolvedPreselectedPlan && preselectedBreakdown && (
+                  <div className="p-3 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] space-y-2.5">
+                    <div className="space-y-1">
+                      <div className="font-semibold text-[#111827]">Ödeme Dönemi:</div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {BILLING_TERM_OPTIONS.map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => setPreselectedTerm(t)}
+                            className={`px-2 py-1.5 rounded-lg border text-[11px] font-bold ${
+                              preselectedTerm === t
+                                ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                                : 'bg-white text-[#111827] border-[#E5E7EB]'
+                            }`}
+                          >
+                            {BILLING_TERM_META[t].shortLabel}
+                            {BILLING_TERM_META[t].discountLabel
+                              ? ` (${BILLING_TERM_META[t].discountLabel})`
+                              : ''}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {resolvedPreselectedPlan.plan_key === 'coaching_box' && (
+                      <div className="space-y-2 pt-1">
+                        <div className="font-semibold text-[#111827]">Kutu Alanı Seçimi:</div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {COACHING_BOX_FIELD_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setPreselectedBoxField(opt.id)}
+                              className={`px-2 py-1.5 rounded-lg border text-[11px] font-bold text-left ${
+                                preselectedBoxField === opt.id
+                                  ? 'bg-[#111827] text-white border-[#111827]'
+                                  : 'bg-white text-[#111827] border-[#E5E7EB]'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="relative">
+                          <MapPin className="w-3.5 h-3.5 text-[#6B7280] absolute left-2.5 top-2.5" />
+                          <input
+                            type="text"
+                            value={preselectedBoxAddress}
+                            onChange={(e) => setPreselectedBoxAddress(e.target.value)}
+                            placeholder="Kargo teslimat adresi (opsiyonel, sonra da eklenebilir)"
+                            className="w-full pl-8 pr-3 py-2 rounded-xl border border-[#E5E7EB] bg-white text-xs"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="p-2.5 rounded-xl bg-white border border-[#99F6E4] flex items-center justify-between">
+                      <div>
+                        <div className="font-bold text-[#111827]">
+                          {BILLING_TERM_META[preselectedTerm].label}
+                        </div>
+                        <div className="text-[10px] text-[#0F766E] font-semibold tabular-nums">
+                          ≈ {formatPlanPrice(preselectedBreakdown.monthlyEquivalent)} / ay
+                        </div>
+                      </div>
+                      <div className="font-extrabold text-sm text-[#0F766E] tabular-nums">
+                        {formatPlanPrice(preselectedBreakdown.totalPrice)}
+                      </div>
+                    </div>
+
+                    <input
+                      type="text"
+                      value={wizardNote}
+                      onChange={(e) => setWizardNote(e.target.value)}
+                      placeholder="İsteğe bağlı ödeme notu..."
+                      className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                )}
+
+                {selectedPlanOption !== 'free' && selectedPlanOption !== 'landing_plan' && (
                   <div className="p-3 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] space-y-2.5">
                     {selectedPlanOption === 'coaching_base' && (
                       <label className="flex items-center justify-between gap-2 cursor-pointer">
@@ -972,6 +1202,22 @@ export function AuthModal({
               <>
             {mode === 'register' && (
               <>
+                {resolvedPreselectedPlan && preselectedBreakdown && !preselectedBreakdown.isFree && (
+                  <div className="p-3 rounded-xl bg-[#F0FDFA] border border-[#99F6E4] flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#0F766E]">
+                        Seçilen Paket
+                      </div>
+                      <div className="font-extrabold text-[#111827] truncate">
+                        {resolvedPreselectedPlan.name} · {BILLING_TERM_META[preselectedTerm].shortLabel}
+                      </div>
+                    </div>
+                    <div className="font-extrabold text-[#0F766E] tabular-nums shrink-0">
+                      {formatPlanPrice(preselectedBreakdown.totalPrice)}
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"

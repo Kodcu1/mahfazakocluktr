@@ -18,12 +18,17 @@ import {
   mapCommercialTermToDbBillingPeriod,
   normalizeCommercialServiceCatalog,
 } from './src/config/commercialCatalog.ts';
+import {
+  DEFAULT_SUBSCRIPTION_PLANS,
+  mergeWithCanonicalPlans,
+} from './src/services/featureGate.ts';
 import type {
   CommercialAddonId,
   CommercialBasePlanId,
   CommercialBillingTerm,
   CommercialServiceCatalog,
   ExamType,
+  SubscriptionPlan,
 } from './src/types.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -1673,6 +1678,75 @@ async function startServer() {
       return DEFAULT_COMMERCIAL_SERVICE_CATALOG;
     }
   };
+
+  const PLANS_CATALOG_CFG_TITLE = '__MAHFAZA_CFG__:subscription_plans_catalog';
+  let serverCachedPublicPlans: SubscriptionPlan[] | null = null;
+
+  const fetchServerPublicPlans = async (bearerToken?: string): Promise<SubscriptionPlan[]> => {
+    const { url, anonKey } = getSupabasePublicConfig();
+    let dbPlans: SubscriptionPlan[] | null = null;
+    let cfgPlans: SubscriptionPlan[] | null = null;
+    try {
+      const headers: Record<string, string> = {
+        apikey: anonKey,
+        Authorization: `Bearer ${bearerToken || anonKey}`,
+      };
+      const [plansResp, cfgResp] = await Promise.all([
+        fetch(`${url}/rest/v1/subscription_plans?select=*&order=sort_order.asc`, { headers }),
+        fetch(
+          `${url}/rest/v1/system_announcements?title=eq.${encodeURIComponent(
+            PLANS_CATALOG_CFG_TITLE
+          )}&order=created_at.desc&limit=1&select=body`,
+          { headers }
+        ),
+      ]);
+      if (plansResp.ok) {
+        const rows = (await plansResp.json()) as SubscriptionPlan[];
+        if (Array.isArray(rows) && rows.length > 0) dbPlans = rows;
+      }
+      if (cfgResp.ok) {
+        const rows = (await cfgResp.json()) as Array<{ body?: string }>;
+        if (Array.isArray(rows) && rows[0]?.body) {
+          const parsed = JSON.parse(rows[0].body);
+          if (Array.isArray(parsed) && parsed.length > 0) cfgPlans = parsed as SubscriptionPlan[];
+        }
+      }
+    } catch {
+      // fallback below
+    }
+    const effectiveOverrides = cfgPlans || serverCachedPublicPlans;
+    const merged = mergeWithCanonicalPlans(dbPlans, effectiveOverrides);
+    if (merged.length > 0) {
+      serverCachedPublicPlans = merged;
+    }
+    return merged.length > 0 ? merged : DEFAULT_SUBSCRIPTION_PLANS;
+  };
+
+  app.get('/api/public/plans', async (req: Request, res: Response) => {
+    const authHeader = String(req.headers.authorization || '');
+    const tokenMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+    const plans = await fetchServerPublicPlans(tokenMatch?.[1]?.trim());
+    return res.json({ ok: true, plans });
+  });
+
+  app.put('/api/public/plans', async (req: Request, res: Response) => {
+    const auth = await verifySupabaseBearerUser(req);
+    if (!auth.ok) {
+      return res.status(401).json({ ok: false, error: auth.error });
+    }
+    if (auth.email !== 'mahfaza.co@gmail.com' || !auth.confirmed) {
+      return res.status(403).json({
+        ok: false,
+        error: 'Paket fiyatlarını yalnızca doğrulanmış Süper Yönetici güncelleyebilir.',
+      });
+    }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    if (!Array.isArray(body.plans)) {
+      return res.status(400).json({ ok: false, error: 'Geçersiz paket listesi.' });
+    }
+    serverCachedPublicPlans = mergeWithCanonicalPlans(body.plans as SubscriptionPlan[]);
+    return res.json({ ok: true, plans: serverCachedPublicPlans });
+  });
 
   app.get('/api/commercial/catalog', async (req: Request, res: Response) => {
     const authHeader = String(req.headers.authorization || '');

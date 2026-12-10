@@ -811,6 +811,8 @@ export interface XpManagementLog {
 // ============================================================================
 
 export type PlanKey =
+  | 'coaching_one_on_one'
+  | 'coaching_box'
   | 'student_free'
   | 'student_plus'
   | 'student_pro'
@@ -821,7 +823,9 @@ export type PlanKey =
   | 'coach_enterprise'
   | string;
 
-export type BillingTermMonths = 3 | 6 | 9 | 12;
+export type PlanCategory = 'coaching_box' | 'digital_student' | 'coach';
+
+export type BillingTermMonths = 1 | 3 | 6 | 12;
 
 export type PaidBillingPeriod = '3m' | '6m' | '9m' | '12m' | 'monthly' | 'yearly';
 
@@ -851,10 +855,14 @@ export interface SubscriptionPlan {
   id?: string;
   plan_key: PlanKey;
   role_target: UserRole;
+  plan_category?: PlanCategory;
   name: string;
   tagline: string;
+  badge_label?: string | null;
+  features?: string[];
   monthly_price: number | null;
   yearly_price: number | null;
+  price_1m?: number | null;
   price_3m?: number | null;
   price_6m?: number | null;
   price_9m?: number | null;
@@ -1677,6 +1685,34 @@ export interface TutoringSessionLog {
   recorded_by: string;
   created_at: string;
 }
+
+export type CoachingBoxField = 'SAY' | 'EA' | 'SOZ' | 'KPSS';
+
+export type CoachingBoxShipmentStatus = 'preparing' | 'shipped' | 'delivered';
+
+export interface CoachingBoxOrderRecord {
+  id: string;
+  student_id: string;
+  student_name: string;
+  student_email: string;
+  plan_key: PlanKey;
+  box_field: CoachingBoxField;
+  shipping_address: string;
+  shipment_status: CoachingBoxShipmentStatus;
+  tracking_note?: string;
+  shipment_month: string;
+  updated_at: string;
+  updated_by?: string;
+}
+
+export interface LandingPreselectedPlan {
+  planKey: PlanKey;
+  roleTarget: UserRole;
+  termMonths: BillingTermMonths;
+  boxField?: CoachingBoxField;
+  shippingAddress?: string;
+}
+
 
 
 

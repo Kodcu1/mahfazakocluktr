@@ -1,9 +1,12 @@
 import {
   BillingPeriod,
   BillingTermMonths,
+  CoachingBoxField,
+  CoachingBoxShipmentStatus,
   FeatureKey,
   LinkedCoachCoverage,
   PaidBillingPeriod,
+  PlanCategory,
   PlanKey,
   SubscriptionEntitlement,
   SubscriptionPlan,
@@ -12,7 +15,127 @@ import {
   UserSubscription,
 } from '../types';
 
-export const BILLING_TERM_OPTIONS: BillingTermMonths[] = [3, 6, 9, 12];
+export const BILLING_TERM_OPTIONS: BillingTermMonths[] = [1, 3, 6, 12];
+
+export const BILLING_TERM_META: Record<
+  BillingTermMonths,
+  {
+    months: BillingTermMonths;
+    label: string;
+    shortLabel: string;
+    discountLabel: string | null;
+    targetDiscountPercent: number;
+  }
+> = {
+  1: {
+    months: 1,
+    label: 'Tek Seferlik (1 Ay)',
+    shortLabel: '1 Aylık',
+    discountLabel: null,
+    targetDiscountPercent: 0,
+  },
+  3: {
+    months: 3,
+    label: '3 Aylık',
+    shortLabel: '3 Aylık',
+    discountLabel: '%10 İndirim',
+    targetDiscountPercent: 10,
+  },
+  6: {
+    months: 6,
+    label: '6 Aylık',
+    shortLabel: '6 Aylık',
+    discountLabel: '%15 İndirim',
+    targetDiscountPercent: 15,
+  },
+  12: {
+    months: 12,
+    label: '12 Aylık',
+    shortLabel: '12 Aylık',
+    discountLabel: '%20 İndirim',
+    targetDiscountPercent: 20,
+  },
+};
+
+export const COACHING_BOX_FIELD_OPTIONS: Array<{
+  id: CoachingBoxField;
+  label: string;
+  shortLabel: string;
+  boxContents: string[];
+}> = [
+  {
+    id: 'SAY',
+    label: 'Sayısal (SAY)',
+    shortLabel: 'SAY',
+    boxContents: [
+      'Güncel AYT Matematik / Fen Soru Bankası',
+      'Sayısal Branş Denemesi Seti',
+      '4 TYT + 2 AYT Sayısal Alan Denemesi',
+      'Basılı Mahfaza Haftalık Planlayıcı',
+    ],
+  },
+  {
+    id: 'EA',
+    label: 'Eşit Ağırlık (EA)',
+    shortLabel: 'EA',
+    boxContents: [
+      'Güncel AYT Matematik / Edebiyat Soru Bankası',
+      'Eşit Ağırlık Branş Denemesi Seti',
+      '4 TYT + 2 AYT Eşit Ağırlık Denemesi',
+      'Basılı Mahfaza Haftalık Planlayıcı',
+    ],
+  },
+  {
+    id: 'SOZ',
+    label: 'Sözel (SÖZ)',
+    shortLabel: 'SÖZ',
+    boxContents: [
+      'Güncel Edebiyat / Sosyal Bilimler Soru Bankası',
+      'Sözel Branş Denemesi Seti',
+      '4 TYT + 2 AYT Sözel Alan Denemesi',
+      'Basılı Mahfaza Haftalık Planlayıcı',
+    ],
+  },
+  {
+    id: 'KPSS',
+    label: 'KPSS (GY-GK)',
+    shortLabel: 'KPSS',
+    boxContents: [
+      'Güncel KPSS Genel Yetenek / Genel Kültür Soru Bankası',
+      'KPSS Branş Denemesi Seti',
+      '4 Genel Deneme + 2 Alan/Tarih-Matematik Denemesi',
+      'Basılı Mahfaza Haftalık Planlayıcı',
+    ],
+  },
+];
+
+export const COACHING_BOX_STATUS_META: Record<
+  CoachingBoxShipmentStatus,
+  { label: string; colorCls: string }
+> = {
+  preparing: {
+    label: 'Hazırlanıyor',
+    colorCls: 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]',
+  },
+  shipped: {
+    label: 'Kargolandı',
+    colorCls: 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]',
+  },
+  delivered: {
+    label: 'Teslim Edildi',
+    colorCls: 'bg-[#F0FDFA] text-[#0F766E] border-[#99F6E4]',
+  },
+};
+
+export function isCoachingFlagshipPlanKey(planKey: PlanKey): boolean {
+  return planKey === 'coaching_one_on_one' || planKey === 'coaching_box';
+}
+
+export function getPlanCategory(plan: Pick<SubscriptionPlan, 'plan_key' | 'role_target' | 'plan_category'>): PlanCategory {
+  if (plan.plan_category) return plan.plan_category;
+  if (isCoachingFlagshipPlanKey(plan.plan_key)) return 'coaching_box';
+  return plan.role_target === 'coach' ? 'coach' : 'digital_student';
+}
 
 export const COACH_COVERED_STUDENT_FEATURES: FeatureKey[] = [
   'student.unlimited_tasks',
@@ -201,12 +324,73 @@ export const FEATURE_METADATA: Record<FeatureKey, FeatureMetadata> = {
 
 export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
   {
+    plan_key: 'coaching_one_on_one',
+    role_target: 'student',
+    plan_category: 'coaching_box',
+    name: 'Mahfaza Birebir Koçluk',
+    tagline: 'Haftalık birebir canlı koçluk, 360° takip ve veli raporlaması',
+    badge_label: null,
+    features: [
+      'Haftalık Birebir Canlı Koç Görüşmesi',
+      'Öğrenci Elite Dijital Paneli Dahil',
+      'Günlük Kanıt & Ödev Onayı',
+      'Branş Bazlı Deneme Analizi',
+      'Aylık Profesyonel PDF Veli Raporu',
+      'Frekans.co Topluluk Erişimi',
+    ],
+    monthly_price: 3990,
+    yearly_price: 38300,
+    price_1m: 3990,
+    price_3m: 10770,
+    price_6m: 20340,
+    price_9m: null,
+    price_12m: 38300,
+    currency: 'TRY',
+    max_students: null,
+    task_limit: null,
+    exam_limit: null,
+    proof_storage_mb: 2048,
+    active: true,
+    sort_order: 1,
+  },
+  {
+    plan_key: 'coaching_box',
+    role_target: 'student',
+    plan_category: 'coaching_box',
+    name: 'Mahfaza Koçluk Kutusu',
+    tagline: 'Birebir koçluk + her ay adrese kargo alana özel kitap & deneme kutusu',
+    badge_label: 'En Popüler · Her Şey Dahil',
+    features: [
+      'Mahfaza Birebir Koçluk paketindeki tüm özellikler',
+      'Her Ay Adrese Ücretsiz Kargo "Mahfaza Koçluk Kutusu"',
+      'Sayısal (SAY), Eşit Ağırlık (EA), Sözel (SÖZ) veya KPSS alanına özel güncel soru bankası',
+      'Branş denemesi + 4 TYT ve 2 alan denemesi',
+      'Basılı Mahfaza Haftalık Planlayıcı',
+    ],
+    monthly_price: 5490,
+    yearly_price: 52700,
+    price_1m: 5490,
+    price_3m: 14820,
+    price_6m: 27990,
+    price_9m: null,
+    price_12m: 52700,
+    currency: 'TRY',
+    max_students: null,
+    task_limit: null,
+    exam_limit: null,
+    proof_storage_mb: 2048,
+    active: true,
+    sort_order: 2,
+  },
+  {
     plan_key: 'student_free',
     role_target: 'student',
+    plan_category: 'digital_student',
     name: 'Öğrenci Free',
     tagline: 'Temel çalışma takibi ve odak seansları',
     monthly_price: 0,
     yearly_price: 0,
+    price_1m: 0,
     price_3m: 0,
     price_6m: 0,
     price_9m: 0,
@@ -217,15 +401,17 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     exam_limit: 5,
     proof_storage_mb: 50,
     active: true,
-    sort_order: 1,
+    sort_order: 11,
   },
   {
     plan_key: 'student_plus',
     role_target: 'student',
+    plan_category: 'digital_student',
     name: 'Öğrenci Plus',
     tagline: 'Genişletilmiş görev, deneme ve konu ilerleme takibi',
     monthly_price: 350,
     yearly_price: 3359,
+    price_1m: 350,
     price_3m: 1049,
     price_6m: 1929,
     price_9m: 2769,
@@ -236,15 +422,17 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     exam_limit: 30,
     proof_storage_mb: 250,
     active: true,
-    sort_order: 2,
+    sort_order: 12,
   },
   {
     plan_key: 'student_pro',
     role_target: 'student',
+    plan_category: 'digital_student',
     name: 'Öğrenci Pro',
     tagline: 'Gelişmiş deneme analizi, PDF raporları ve sınırsız görevler',
     monthly_price: 500,
     yearly_price: 4799,
+    price_1m: 500,
     price_3m: 1499,
     price_6m: 2759,
     price_9m: 3959,
@@ -255,15 +443,17 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     exam_limit: null,
     proof_storage_mb: 1024,
     active: true,
-    sort_order: 3,
+    sort_order: 13,
   },
   {
     plan_key: 'student_elite',
     role_target: 'student',
+    plan_category: 'digital_student',
     name: 'Öğrenci Elite',
     tagline: 'Tüm analitikler, tam arşiv ve öncelikli koçluk araçları',
     monthly_price: 700,
     yearly_price: 6719,
+    price_1m: 700,
     price_3m: 2099,
     price_6m: 3869,
     price_9m: 5539,
@@ -274,15 +464,17 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     exam_limit: null,
     proof_storage_mb: 2048,
     active: true,
-    sort_order: 4,
+    sort_order: 14,
   },
   {
     plan_key: 'coach_free',
     role_target: 'coach',
+    plan_category: 'coach',
     name: 'Koç Free',
     tagline: 'En fazla 2 aktif öğrenci ile temel koçluk paneli',
     monthly_price: 0,
     yearly_price: 0,
+    price_1m: 0,
     price_3m: 0,
     price_6m: 0,
     price_9m: 0,
@@ -293,15 +485,17 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     exam_limit: 15,
     proof_storage_mb: 100,
     active: true,
-    sort_order: 1,
+    sort_order: 21,
   },
   {
     plan_key: 'coach_starter',
     role_target: 'coach',
+    plan_category: 'coach',
     name: 'Koç Başlangıç',
     tagline: 'En fazla 10 aktif öğrenci ve gelişmiş görüşme merkezi',
     monthly_price: 1490,
     yearly_price: 14390,
+    price_1m: 1490,
     price_3m: 4470,
     price_6m: 8290,
     price_9m: 11790,
@@ -312,15 +506,17 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     exam_limit: null,
     proof_storage_mb: 1024,
     active: true,
-    sort_order: 2,
+    sort_order: 22,
   },
   {
     plan_key: 'coach_pro',
     role_target: 'coach',
+    plan_category: 'coach',
     name: 'Koç Profesyonel',
     tagline: 'En fazla 30 aktif öğrenci, toplu PDF ve tam analitik',
     monthly_price: 2490,
     yearly_price: 23990,
+    price_1m: 2490,
     price_3m: 7470,
     price_6m: 13790,
     price_9m: 19790,
@@ -331,15 +527,17 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     exam_limit: null,
     proof_storage_mb: 5120,
     active: true,
-    sort_order: 3,
+    sort_order: 23,
   },
   {
     plan_key: 'coach_enterprise',
     role_target: 'coach',
+    plan_category: 'coach',
     name: 'Koç Kurumsal',
     tagline: '100+ öğrenci kapasitesi ve kurumsal yönetim araçları',
     monthly_price: 4990,
     yearly_price: 47990,
+    price_1m: 4990,
     price_3m: 14970,
     price_6m: 27590,
     price_9m: 39590,
@@ -350,11 +548,33 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     exam_limit: null,
     proof_storage_mb: 20480,
     active: true,
-    sort_order: 4,
+    sort_order: 24,
   },
 ];
 
 export const DEFAULT_ENTITLEMENTS: SubscriptionEntitlement[] = [
+  // Mahfaza Birebir Koçluk (Öğrenci Elite Dijital Paneli Dahil)
+  { plan_key: 'coaching_one_on_one', feature_key: 'student.advanced_analytics', enabled: true, limit_value: null },
+  { plan_key: 'coaching_one_on_one', feature_key: 'student.pdf_reports', enabled: true, limit_value: null },
+  { plan_key: 'coaching_one_on_one', feature_key: 'student.unlimited_tasks', enabled: true, limit_value: null },
+  { plan_key: 'coaching_one_on_one', feature_key: 'student.advanced_mock_analysis', enabled: true, limit_value: null },
+  { plan_key: 'coaching_one_on_one', feature_key: 'student.extended_evidence_storage', enabled: true, limit_value: 2048 },
+  { plan_key: 'coaching_one_on_one', feature_key: 'student.advanced_curriculum_tracking', enabled: true, limit_value: null },
+  { plan_key: 'coaching_one_on_one', feature_key: 'student.ai_companion_chat', enabled: true, limit_value: 100 },
+  { plan_key: 'coaching_one_on_one', feature_key: 'student.pomodoro_advanced_stats', enabled: true, limit_value: null },
+  { plan_key: 'coaching_one_on_one', feature_key: 'student.character_studio', enabled: true, limit_value: null },
+  { plan_key: 'coaching_one_on_one', feature_key: 'student.advanced_cosmetics', enabled: true, limit_value: null },
+  // Mahfaza Koçluk Kutusu (Öğrenci Elite Dijital Paneli + Aylık Kargo Kutu Dahil)
+  { plan_key: 'coaching_box', feature_key: 'student.advanced_analytics', enabled: true, limit_value: null },
+  { plan_key: 'coaching_box', feature_key: 'student.pdf_reports', enabled: true, limit_value: null },
+  { plan_key: 'coaching_box', feature_key: 'student.unlimited_tasks', enabled: true, limit_value: null },
+  { plan_key: 'coaching_box', feature_key: 'student.advanced_mock_analysis', enabled: true, limit_value: null },
+  { plan_key: 'coaching_box', feature_key: 'student.extended_evidence_storage', enabled: true, limit_value: 2048 },
+  { plan_key: 'coaching_box', feature_key: 'student.advanced_curriculum_tracking', enabled: true, limit_value: null },
+  { plan_key: 'coaching_box', feature_key: 'student.ai_companion_chat', enabled: true, limit_value: 100 },
+  { plan_key: 'coaching_box', feature_key: 'student.pomodoro_advanced_stats', enabled: true, limit_value: null },
+  { plan_key: 'coaching_box', feature_key: 'student.character_studio', enabled: true, limit_value: null },
+  { plan_key: 'coaching_box', feature_key: 'student.advanced_cosmetics', enabled: true, limit_value: null },
   // Öğrenci Free
   { plan_key: 'student_free', feature_key: 'student.advanced_analytics', enabled: false, limit_value: null },
   { plan_key: 'student_free', feature_key: 'student.pdf_reports', enabled: false, limit_value: null },
@@ -457,6 +677,7 @@ export function formatPlanPrice(price: number | null | undefined, currency = 'TR
 }
 
 export function billingTermToPeriod(months: BillingTermMonths): PaidBillingPeriod {
+  if (months === 1) return 'monthly';
   return `${months}m` as PaidBillingPeriod;
 }
 
@@ -468,6 +689,8 @@ export function getTermMonthsFromBillingPeriod(
     return explicitMonths;
   }
   switch (period) {
+    case 'monthly':
+      return 1;
     case '3m':
       return 3;
     case '6m':
@@ -477,8 +700,6 @@ export function getTermMonthsFromBillingPeriod(
     case '12m':
     case 'yearly':
       return 12;
-    case 'monthly':
-      return 1;
     case 'free':
     default:
       return 0;
@@ -490,14 +711,14 @@ export function formatBillingPeriodLabel(
   explicitMonths?: number | null
 ): string {
   if (period === 'free') return 'Free';
+  if (period === 'monthly') return 'Tek Seferlik (1 Ay)';
   if (period === '3m') return '3 Aylık';
   if (period === '6m') return '6 Aylık';
-  if (period === '9m') return '9 Aylık';
+  if (period === '9m') return '9 Aylık (Eski)';
   if (period === '12m') return '12 Aylık';
   if (period === 'yearly') return '12 Aylık (Yıllık)';
-  if (period === 'monthly') return '1 Aylık (Eski)';
   if (typeof explicitMonths === 'number' && explicitMonths > 0) {
-    return `${explicitMonths} Aylık`;
+    return explicitMonths === 1 ? 'Tek Seferlik (1 Ay)' : `${explicitMonths} Aylık`;
   }
   return 'Belirtilmedi';
 }
@@ -520,14 +741,14 @@ export function getPlanPriceForTerm(
     return null;
   };
   switch (termMonths) {
+    case 1:
+      return pick(plan.price_1m ?? plan.monthly_price, canonical?.price_1m ?? canonical?.monthly_price);
     case 3:
       return pick(plan.price_3m, canonical?.price_3m);
     case 6:
       return pick(plan.price_6m, canonical?.price_6m);
-    case 9:
-      return pick(plan.price_9m, canonical?.price_9m);
     case 12:
-      return pick(plan.price_12m, canonical?.price_12m);
+      return pick(plan.price_12m ?? plan.yearly_price, canonical?.price_12m ?? canonical?.yearly_price);
   }
 }
 
@@ -573,13 +794,12 @@ export function getPlanTermPricingBreakdown(
   }
 
   const monthlyEquivalent = Math.round(totalPrice / termMonths);
-  const price3m = getPlanPriceForTerm(plan, 3);
+  const price1m = getPlanPriceForTerm(plan, 1);
   let discountPercent = 0;
 
-  if (termMonths > 3 && price3m !== null && price3m > 0) {
-    const baseMonthly = price3m / 3;
+  if (termMonths > 1 && price1m !== null && price1m > 0) {
     const termMonthly = totalPrice / termMonths;
-    const rawPct = (1 - termMonthly / baseMonthly) * 100;
+    const rawPct = (1 - termMonthly / price1m) * 100;
     discountPercent = Math.max(0, Math.round(rawPct));
   }
 
@@ -597,23 +817,24 @@ export function getPlanTermPricingBreakdown(
 export function getRoleTermDiscountSummary(
   plans: SubscriptionPlan[],
   role: UserRole,
-  termMonths: BillingTermMonths
+  termMonths: BillingTermMonths,
+  category?: PlanCategory
 ): { minDiscount: number; maxDiscount: number; badgeText: string | null } {
-  if (termMonths === 3) {
+  if (termMonths === 1) {
     return { minDiscount: 0, maxDiscount: 0, badgeText: null };
   }
-  const paidPlans = plans.filter(
-    (p) =>
-      p.role_target === role &&
-      p.plan_key !== 'student_free' &&
-      p.plan_key !== 'coach_free' &&
-      p.active
-  );
+  const paidPlans = plans.filter((p) => {
+    if (p.plan_key === 'student_free' || p.plan_key === 'coach_free' || !p.active) return false;
+    if (category) return getPlanCategory(p) === category;
+    return p.role_target === role;
+  });
   const discounts = paidPlans
     .map((p) => getPlanTermPricingBreakdown(p, termMonths).discountPercent)
     .filter((d) => d > 0);
   if (discounts.length === 0) {
-    return { minDiscount: 0, maxDiscount: 0, badgeText: null };
+    const fallbackBadge = BILLING_TERM_META[termMonths]?.discountLabel || null;
+    const pct = BILLING_TERM_META[termMonths]?.targetDiscountPercent || 0;
+    return { minDiscount: pct, maxDiscount: pct, badgeText: fallbackBadge };
   }
   const minDiscount = Math.min(...discounts);
   const maxDiscount = Math.max(...discounts);
@@ -635,9 +856,27 @@ export function addCalendarMonths(baseDate: Date, months: number): Date {
 export function reconcilePlanWithCanonicalPricing(plan: SubscriptionPlan): SubscriptionPlan {
   const canonical = DEFAULT_SUBSCRIPTION_PLANS.find((p) => p.plan_key === plan.plan_key);
   if (!canonical) return plan;
+  const resolved1m =
+    plan.price_1m !== undefined && plan.price_1m !== null
+      ? Number(plan.price_1m)
+      : plan.monthly_price !== undefined && plan.monthly_price !== null
+      ? Number(plan.monthly_price)
+      : canonical.price_1m ?? canonical.monthly_price;
+  const resolved12m =
+    plan.price_12m !== undefined && plan.price_12m !== null
+      ? Number(plan.price_12m)
+      : plan.yearly_price !== undefined && plan.yearly_price !== null
+      ? Number(plan.yearly_price)
+      : canonical.price_12m ?? canonical.yearly_price;
   return {
     ...canonical,
     ...plan,
+    plan_category: plan.plan_category || canonical.plan_category,
+    badge_label: plan.badge_label !== undefined ? plan.badge_label : canonical.badge_label,
+    features:
+      Array.isArray(plan.features) && plan.features.length > 0 ? plan.features : canonical.features,
+    monthly_price: resolved1m,
+    price_1m: resolved1m,
     price_3m:
       plan.price_3m !== undefined && plan.price_3m !== null
         ? Number(plan.price_3m)
@@ -650,11 +889,62 @@ export function reconcilePlanWithCanonicalPricing(plan: SubscriptionPlan): Subsc
       plan.price_9m !== undefined && plan.price_9m !== null
         ? Number(plan.price_9m)
         : canonical.price_9m,
-    price_12m:
-      plan.price_12m !== undefined && plan.price_12m !== null
-        ? Number(plan.price_12m)
-        : canonical.price_12m,
+    price_12m: resolved12m,
+    yearly_price: resolved12m,
   };
+}
+
+/**
+ * Merges DB / admin override plans with canonical DEFAULT_SUBSCRIPTION_PLANS so
+ * flagship plans (coaching_one_on_one, coaching_box) and existing digital plans
+ * always stay synchronized as a single source of truth.
+ */
+export function mergeWithCanonicalPlans(
+  dbPlans?: SubscriptionPlan[] | null,
+  overridePlans?: SubscriptionPlan[] | null
+): SubscriptionPlan[] {
+  const byKey = new Map<string, SubscriptionPlan>();
+  for (const def of DEFAULT_SUBSCRIPTION_PLANS) {
+    byKey.set(def.plan_key, { ...def, features: def.features ? [...def.features] : undefined });
+  }
+  for (const row of dbPlans || []) {
+    if (!row?.plan_key) continue;
+    const prev = byKey.get(row.plan_key);
+    byKey.set(
+      row.plan_key,
+      reconcilePlanWithCanonicalPricing({ ...(prev || ({} as SubscriptionPlan)), ...row })
+    );
+  }
+  for (const ov of overridePlans || []) {
+    if (!ov?.plan_key) continue;
+    const prev = byKey.get(ov.plan_key);
+    byKey.set(
+      ov.plan_key,
+      reconcilePlanWithCanonicalPricing({ ...(prev || ({} as SubscriptionPlan)), ...ov })
+    );
+  }
+  return Array.from(byKey.values()).sort((a, b) => (a.sort_order ?? 99) - (b.sort_order ?? 99));
+}
+
+export function estimateSubscriptionMonthlyRevenueTry(
+  sub: UserSubscription,
+  plans: SubscriptionPlan[]
+): number {
+  if (sub.status !== 'active' || sub.plan_key === 'student_free' || sub.plan_key === 'coach_free') {
+    return 0;
+  }
+  if (sub.expires_at && new Date(sub.expires_at).getTime() <= Date.now()) {
+    return 0;
+  }
+  const plan =
+    plans.find((p) => p.plan_key === sub.plan_key) ||
+    DEFAULT_SUBSCRIPTION_PLANS.find((p) => p.plan_key === sub.plan_key);
+  if (!plan) return 0;
+  const months = getTermMonthsFromBillingPeriod(sub.billing_period, sub.duration_months) || 1;
+  const normalizedTerm: BillingTermMonths =
+    months === 12 ? 12 : months === 6 ? 6 : months === 3 ? 3 : 1;
+  const bd = getPlanTermPricingBreakdown(plan, normalizedTerm);
+  return bd.monthlyEquivalent || 0;
 }
 
 export interface ResolvedEffectivePlan {
@@ -964,6 +1254,8 @@ export function getAiDailyLimitForPlan(
     }
   }
   switch (planKey) {
+    case 'coaching_one_on_one':
+    case 'coaching_box':
     case 'student_elite':
       return 150;
     case 'student_pro':

@@ -93,7 +93,7 @@ export function UpgradeModal({
           {recommendedPlan && (
             <div className="p-3.5 rounded-2xl bg-[#F9FAFB] border border-[#E5E7EB] space-y-2">
               <div className="text-[11px] font-bold text-[#111827]">
-                {recommendedPlan.name} — 3 / 6 / 9 / 12 Aylık Seçenekler
+                {recommendedPlan.name} — 1 / 3 / 6 / 12 Aylık Seçenekler
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] tabular-nums">
                 {BILLING_TERM_OPTIONS.map((term) => {
@@ -107,7 +107,9 @@ export function UpgradeModal({
                           : 'bg-white border-[#E5E7EB]'
                       }`}
                     >
-                      <div className="font-bold text-[#111827]">{term} Aylık</div>
+                      <div className="font-bold text-[#111827]">
+                        {term === 1 ? '1 Aylık' : `${term} Aylık`}
+                      </div>
                       <div className="font-extrabold text-[#0F766E] mt-0.5">
                         {formatPlanPrice(bd.totalPrice, recommendedPlan.currency)}
                       </div>

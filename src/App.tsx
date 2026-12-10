@@ -75,6 +75,7 @@ import {
   ExamResult,
   FeatureKey,
   FrekansNotification,
+  LandingPreselectedPlan,
   ParentMeeting,
   PomodoroSession,
   RealXpEventKey,
@@ -799,6 +800,8 @@ export default function App() {
   coachIdRef.current = coachProfile.id;
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register'>('login');
+  const [preselectedLandingPlan, setPreselectedLandingPlan] =
+    useState<LandingPreselectedPlan | null>(null);
   const [initialInviteCode, setInitialInviteCode] = useState<string | null>(null);
 
   useEffect(() => {
@@ -910,6 +913,7 @@ export default function App() {
     adminFeatureOverrides: [],
     adminTutoringWallets: [],
     adminTutoringLogs: [],
+    adminCoachingBoxOrders: [],
   });
   const commercialRef = useRef<CommercialStateSnapshot>(commercial);
   commercialRef.current = commercial;
@@ -7169,21 +7173,29 @@ export default function App() {
     return (
       <>
         <LandingPage
-          onOpenAuth={(mode) => {
+          plans={commercial.plans}
+          onOpenAuth={(mode, preselected) => {
             setAuthInitialMode(mode);
+            setPreselectedLandingPlan(preselected ?? null);
             setAuthModalOpen(true);
           }}
           onOpenFrekans={() => {
             setAuthInitialMode('login');
+            setPreselectedLandingPlan(null);
             setAuthModalOpen(true);
           }}
         />
 
         <AuthModal
           isOpen={authModalOpen}
-          onClose={() => setAuthModalOpen(false)}
+          onClose={() => {
+            setAuthModalOpen(false);
+            setPreselectedLandingPlan(null);
+          }}
           initialMode={authInitialMode}
           initialInviteCode={initialInviteCode}
+          preselectedPlan={preselectedLandingPlan}
+          plans={commercial.plans}
           onLoginSuccess={handleLoginSuccess}
           onQuickDemo={handleQuickDemo}
         />
@@ -7374,6 +7386,7 @@ export default function App() {
               commercialCatalog={commercial.commercialCatalog}
               tutoringWallets={commercial.adminTutoringWallets}
               tutoringLogs={commercial.adminTutoringLogs}
+              coachingBoxOrders={commercial.adminCoachingBoxOrders}
               adminXpTransactions={commercial.adminXpTransactions}
               adminXpTransactionsError={commercial.adminXpTransactionsError}
               allXpTopUpOrders={xpTopUpOrders}

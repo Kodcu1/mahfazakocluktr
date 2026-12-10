@@ -4,6 +4,9 @@ import {
   AdminNotification,
   BillingPeriod,
   BillingTermMonths,
+  CoachingBoxField,
+  CoachingBoxOrderRecord,
+  CoachingBoxShipmentStatus,
   CommercialAddonId,
   CommercialBasePlanId,
   CommercialBillingTerm,
@@ -60,6 +63,7 @@ import {
   getDefaultFreePlanKey,
   getPlanPriceForTerm,
   getTermMonthsFromBillingPeriod,
+  mergeWithCanonicalPlans,
   PAID_COACH_PLAN_KEYS,
   reconcilePlanWithCanonicalPricing,
 } from './featureGate';
@@ -92,6 +96,9 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
 };
 
 export const USER_FEATURE_OVERRIDES_CFG_TITLE = '__MAHFAZA_CFG__:user_feature_overrides';
+export const PLANS_CATALOG_CFG_TITLE = '__MAHFAZA_CFG__:subscription_plans_catalog';
+export const COACHING_BOX_SHIPMENTS_CFG_TITLE = '__MAHFAZA_CFG__:coaching_box_shipments';
+export const LOCAL_SYNCED_PLANS_CACHE_KEY = 'mahfaza_synced_plans_v1';
 
 export interface CommercialStateSnapshot {
   schemaReady: boolean;
@@ -122,6 +129,7 @@ export interface CommercialStateSnapshot {
   adminFeatureOverrides: UserFeatureOverride[];
   adminTutoringWallets: TutoringCreditWallet[];
   adminTutoringLogs: TutoringSessionLog[];
+  adminCoachingBoxOrders: CoachingBoxOrderRecord[];
 }
 
 export function isVerifiedSuperAdminSession(
@@ -275,6 +283,7 @@ export async function loadCommercialState(
     adminFeatureOverrides: [],
     adminTutoringWallets: [],
     adminTutoringLogs: [],
+    adminCoachingBoxOrders: [],
   };
 
   if (!authUser || authUser.isDemo || !isUuid(authUser.id)) {
@@ -305,10 +314,11 @@ export async function loadCommercialState(
       dbIsSuspended
     );
 
-    const reconciledPlans: SubscriptionPlan[] =
+    const dbPlansList: SubscriptionPlan[] =
       Array.isArray(plansRes.data) && plansRes.data.length > 0
-        ? (plansRes.data as SubscriptionPlan[]).map(reconcilePlanWithCanonicalPricing)
-        : DEFAULT_SUBSCRIPTION_PLANS;
+        ? (plansRes.data as SubscriptionPlan[])
+        : [];
+    let reconciledPlans: SubscriptionPlan[] = mergeWithCanonicalPlans(dbPlansList);
 
     let sub = await ensureFreeSubscriptionIdempotent(authUser.id, role);
     if (!sub) {
@@ -429,6 +439,10 @@ export async function loadCommercialState(
     let parsedGameWorldLoaded = false;
     let parsedCommercialCatalogLoaded = false;
     let parsedTutoringLedgerLoaded = false;
+    let parsedPlansOverrideLoaded = false;
+    let parsedPlansOverride: SubscriptionPlan[] | null = null;
+    let parsedBoxShipmentsLoaded = false;
+    let parsedBoxShipments: CoachingBoxOrderRecord[] = [];
     let parsedOverridesFallback: UserFeatureOverride[] = [];
     let parsedOverridesLoaded = false;
     const visibleAnnouncements: SystemAnnouncement[] = [];
@@ -549,11 +563,44 @@ export async function loadCommercialState(
         }
         continue;
       }
+      if (row.title === PLANS_CATALOG_CFG_TITLE) {
+        if (!parsedPlansOverrideLoaded) {
+          try {
+            const parsed = JSON.parse(row.body);
+            if (Array.isArray(parsed)) {
+              parsedPlansOverride = parsed as SubscriptionPlan[];
+              parsedPlansOverrideLoaded = true;
+            }
+          } catch {
+            // yoksay
+          }
+        }
+        continue;
+      }
+      if (row.title === COACHING_BOX_SHIPMENTS_CFG_TITLE) {
+        if (!parsedBoxShipmentsLoaded) {
+          try {
+            const parsed = JSON.parse(row.body);
+            if (Array.isArray(parsed)) {
+              parsedBoxShipments = parsed as CoachingBoxOrderRecord[];
+              parsedBoxShipmentsLoaded = true;
+            }
+          } catch {
+            // yoksay
+          }
+        }
+        continue;
+      }
       if (row.title?.startsWith('__MAHFAZA_CFG__:')) {
         continue;
       }
       visibleAnnouncements.push(row);
     }
+
+    if (parsedPlansOverride && parsedPlansOverride.length > 0) {
+      reconciledPlans = mergeWithCanonicalPlans(dbPlansList, parsedPlansOverride);
+    }
+    cacheSyncedPlansLocally(reconciledPlans);
 
     // Try dedicated SQL tutoring tables first if available
     let dbWallets: TutoringCreditWallet[] | null = null;
@@ -622,6 +669,7 @@ export async function loadCommercialState(
       adminFeatureOverrides: resolvedAdminOverrides,
       adminTutoringWallets: superAdminVerified ? effectiveWallets : [],
       adminTutoringLogs: superAdminVerified ? effectiveLogs : [],
+      adminCoachingBoxOrders: superAdminVerified ? parsedBoxShipments : [],
     };
   } catch {
     return emptyFallback;
@@ -878,44 +926,113 @@ export async function savePlanCatalogByAdmin(params: {
   actorId: string;
   actorEmail: string;
   plan: SubscriptionPlan;
-}): Promise<{ ok: boolean; error?: string }> {
-  const { actorId, actorEmail, plan } = params;
-  const derivedMonthly =
-    plan.price_3m !== undefined && plan.price_3m !== null
+  allPlans?: SubscriptionPlan[];
+  actorName?: string;
+}): Promise<{ ok: boolean; error?: string; savedPlans?: SubscriptionPlan[] }> {
+  const { actorId, actorEmail, actorName = 'Süper Yönetici', plan, allPlans } = params;
+  const resolved1m =
+    plan.price_1m !== undefined && plan.price_1m !== null
+      ? Number(plan.price_1m)
+      : plan.monthly_price !== undefined && plan.monthly_price !== null
+      ? Number(plan.monthly_price)
+      : plan.price_3m !== undefined && plan.price_3m !== null
       ? Math.round(Number(plan.price_3m) / 3)
-      : plan.monthly_price;
-  const derivedYearly =
+      : null;
+  const resolved12m =
     plan.price_12m !== undefined && plan.price_12m !== null
       ? Number(plan.price_12m)
       : plan.yearly_price;
 
-  try {
-    const { error } = await supabase
-      .from('subscription_plans')
-      .update({
-        name: plan.name,
-        tagline: plan.tagline,
-        monthly_price: derivedMonthly,
-        yearly_price: derivedYearly,
-        price_3m: plan.price_3m ?? null,
-        price_6m: plan.price_6m ?? null,
-        price_9m: plan.price_9m ?? null,
-        price_12m: plan.price_12m ?? null,
-        max_students: plan.max_students,
-        task_limit: plan.task_limit,
-        exam_limit: plan.exam_limit,
-        proof_storage_mb: plan.proof_storage_mb,
-        active: plan.active,
-      })
-      .eq('plan_key', plan.plan_key);
+  const normalizedPlan: SubscriptionPlan = reconcilePlanWithCanonicalPricing({
+    ...plan,
+    monthly_price: resolved1m,
+    price_1m: resolved1m,
+    yearly_price: resolved12m,
+    price_12m: resolved12m,
+  });
 
-    if (error) {
+  try {
+    // 1. Try updating/upserting in subscription_plans table
+    const dbRowPayload: Record<string, unknown> = {
+      plan_key: normalizedPlan.plan_key,
+      role_target: normalizedPlan.role_target,
+      name: normalizedPlan.name,
+      tagline: normalizedPlan.tagline,
+      monthly_price: resolved1m,
+      yearly_price: resolved12m,
+      price_3m: normalizedPlan.price_3m ?? null,
+      price_6m: normalizedPlan.price_6m ?? null,
+      price_9m: normalizedPlan.price_9m ?? null,
+      price_12m: resolved12m ?? null,
+      currency: normalizedPlan.currency || 'TRY',
+      max_students: normalizedPlan.max_students,
+      task_limit: normalizedPlan.task_limit,
+      exam_limit: normalizedPlan.exam_limit,
+      proof_storage_mb: normalizedPlan.proof_storage_mb,
+      active: normalizedPlan.active,
+      sort_order: normalizedPlan.sort_order ?? 1,
+    };
+
+    const { error: upsertErr } = await supabase
+      .from('subscription_plans')
+      .upsert(dbRowPayload, { onConflict: 'plan_key' });
+
+    if (upsertErr && !isMissingSchemaError(upsertErr)) {
+      // Fallback: try plain update if upsert RLS/insert policy is restricted
+      await supabase
+        .from('subscription_plans')
+        .update({
+          name: normalizedPlan.name,
+          tagline: normalizedPlan.tagline,
+          monthly_price: resolved1m,
+          yearly_price: resolved12m,
+          price_3m: normalizedPlan.price_3m ?? null,
+          price_6m: normalizedPlan.price_6m ?? null,
+          price_9m: normalizedPlan.price_9m ?? null,
+          price_12m: resolved12m ?? null,
+          max_students: normalizedPlan.max_students,
+          task_limit: normalizedPlan.task_limit,
+          exam_limit: normalizedPlan.exam_limit,
+          proof_storage_mb: normalizedPlan.proof_storage_mb,
+          active: normalizedPlan.active,
+        })
+        .eq('plan_key', normalizedPlan.plan_key);
+    }
+
+    // 2. Always persist unified plan catalog to __MAHFAZA_CFG__:subscription_plans_catalog so Landing Page & Super Admin stay 100% synchronized
+    const baseList = mergeWithCanonicalPlans(allPlans && allPlans.length > 0 ? allPlans : DEFAULT_SUBSCRIPTION_PLANS);
+    const mergedSavedPlans = mergeWithCanonicalPlans(baseList, [normalizedPlan]);
+
+    const cfgRes = await upsertSystemConfigRecord({
+      actorId,
+      actorName,
+      configTitle: PLANS_CATALOG_CFG_TITLE,
+      payloadJson: JSON.stringify(mergedSavedPlans),
+    });
+
+    // 3. Push live cache update to Express API + local cache for instant Landing Page sync
+    cacheSyncedPlansLocally(mergedSavedPlans);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData?.session?.access_token;
+      if (token) {
+        await fetch('/api/public/plans', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ plans: mergedSavedPlans }),
+        });
+      }
+    } catch {
+      // ignore if offline
+    }
+
+    if (!cfgRes.ok && upsertErr) {
       return {
         ok: false,
-        error:
-          isMissingSchemaError(error) || error.message?.includes('price_3m')
-            ? '3/6/9/12 aylık fiyat kolonları henüz Supabase veritabanında oluşturulmamış. Önce `supabase_sprint11_pricing_durations.sql` dosyasını çalıştırınız.'
-            : error.message,
+        error: upsertErr.message || cfgRes.error || 'Paket kaydedilemedi.',
       };
     }
 
@@ -924,18 +1041,18 @@ export async function savePlanCatalogByAdmin(params: {
       actorEmail,
       action: 'plan_catalog_updated',
       targetEntity: 'subscription_plans',
-      targetId: plan.plan_key,
-      reason: `${plan.name} paket ayarları güncellendi`,
+      targetId: normalizedPlan.plan_key,
+      reason: `${normalizedPlan.name} paket ayarları güncellendi`,
       metadata: {
-        price_3m: plan.price_3m ?? null,
-        price_6m: plan.price_6m ?? null,
-        price_9m: plan.price_9m ?? null,
-        price_12m: plan.price_12m ?? null,
-        max_students: plan.max_students,
-        active: plan.active,
+        price_1m: resolved1m,
+        price_3m: normalizedPlan.price_3m ?? null,
+        price_6m: normalizedPlan.price_6m ?? null,
+        price_12m: resolved12m ?? null,
+        max_students: normalizedPlan.max_students,
+        active: normalizedPlan.active,
       },
     });
-    return { ok: true };
+    return { ok: true, savedPlans: mergedSavedPlans };
   } catch (err: unknown) {
     return { ok: false, error: err instanceof Error ? err.message : 'Paket kaydedilemedi.' };
   }
@@ -2525,6 +2642,230 @@ export async function deductTutoringCreditSession(params: {
     sessionLog: res.sessionLog,
   };
 }
+
+// ============================================================================
+// PUBLIC PLAN SYNC + COACHING BOX & CARGO TRACKING
+// ============================================================================
+
+export function cacheSyncedPlansLocally(plans: SubscriptionPlan[]): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(LOCAL_SYNCED_PLANS_CACHE_KEY, JSON.stringify(plans));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function readCachedSyncedPlansLocally(): SubscriptionPlan[] | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(LOCAL_SYNCED_PLANS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? (parsed as SubscriptionPlan[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function loadPublicSubscriptionPlans(): Promise<SubscriptionPlan[]> {
+  const localCached = readCachedSyncedPlansLocally();
+  let serverPlans: SubscriptionPlan[] | null = null;
+  try {
+    const resp = await fetch('/api/public/plans');
+    if (resp.ok) {
+      const json = (await resp.json()) as { ok?: boolean; plans?: SubscriptionPlan[] };
+      if (json.ok && Array.isArray(json.plans) && json.plans.length > 0) {
+        serverPlans = json.plans;
+      }
+    }
+  } catch {
+    // ignore network fallback
+  }
+
+  let dbPlans: SubscriptionPlan[] | null = null;
+  let cfgPlans: SubscriptionPlan[] | null = null;
+  try {
+    const [plansRes, cfgRes] = await Promise.all([
+      supabase.from('subscription_plans').select('*').order('sort_order', { ascending: true }),
+      supabase
+        .from('system_announcements')
+        .select('body')
+        .eq('title', PLANS_CATALOG_CFG_TITLE)
+        .order('created_at', { ascending: false })
+        .limit(1),
+    ]);
+    if (!plansRes.error && Array.isArray(plansRes.data) && plansRes.data.length > 0) {
+      dbPlans = plansRes.data as SubscriptionPlan[];
+    }
+    if (!cfgRes.error && cfgRes.data?.[0]?.body) {
+      const parsed = JSON.parse(cfgRes.data[0].body);
+      if (Array.isArray(parsed)) cfgPlans = parsed as SubscriptionPlan[];
+    }
+  } catch {
+    // ignore unauthenticated RLS fallback
+  }
+
+  const overrides = cfgPlans || serverPlans || localCached;
+  const merged = mergeWithCanonicalPlans(dbPlans, overrides);
+  cacheSyncedPlansLocally(merged);
+  return merged;
+}
+
+export const COACHING_BOX_NOTE_MARKER = '[MHF_BOX]:';
+
+export function embedCoachingBoxMetaInNote(
+  cleanNote: string,
+  meta: { boxField: CoachingBoxField; shippingAddress?: string }
+): string {
+  const payload = JSON.stringify({
+    field: meta.boxField,
+    address: (meta.shippingAddress || '').trim(),
+  });
+  const base = cleanNote.trim();
+  return base
+    ? `${base}\n${COACHING_BOX_NOTE_MARKER}${payload}`
+    : `${COACHING_BOX_NOTE_MARKER}${payload}`;
+}
+
+export function parseCoachingBoxMetaFromNote(
+  note?: string | null
+): { boxField: CoachingBoxField; shippingAddress: string } | null {
+  if (!note) return null;
+  const idx = note.indexOf(COACHING_BOX_NOTE_MARKER);
+  if (idx === -1) return null;
+  const line = note.slice(idx + COACHING_BOX_NOTE_MARKER.length).split('\n')[0]?.trim();
+  if (!line) return null;
+  try {
+    const parsed = JSON.parse(line) as { field?: string; address?: string };
+    const field = (['SAY', 'EA', 'SOZ', 'KPSS'].includes(String(parsed.field))
+      ? parsed.field
+      : 'SAY') as CoachingBoxField;
+    return {
+      boxField: field,
+      shippingAddress: typeof parsed.address === 'string' ? parsed.address.trim() : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function loadCoachingBoxOrdersRaw(): Promise<CoachingBoxOrderRecord[]> {
+  try {
+    const { data } = await supabase
+      .from('system_announcements')
+      .select('body')
+      .eq('title', COACHING_BOX_SHIPMENTS_CFG_TITLE)
+      .order('created_at', { ascending: false })
+      .limit(1);
+    const body = data?.[0]?.body;
+    if (!body) return [];
+    const parsed = JSON.parse(body);
+    return Array.isArray(parsed) ? (parsed as CoachingBoxOrderRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function upsertCoachingBoxOrderByAdmin(params: {
+  actorId: string;
+  actorEmail: string;
+  actorName: string;
+  record: Omit<CoachingBoxOrderRecord, 'id' | 'updated_at' | 'updated_by'> & { id?: string };
+  reason?: string;
+}): Promise<{ ok: boolean; saved?: CoachingBoxOrderRecord[]; error?: string }> {
+  const { actorId, actorEmail, actorName, record, reason } = params;
+  const authCheck = await assertVerifiedSuperAdminSession(actorEmail);
+  if (!authCheck.ok) return authCheck;
+
+  const existing = await loadCoachingBoxOrdersRaw();
+  const nowIso = new Date().toISOString();
+  const currentMonth = record.shipment_month || nowIso.slice(0, 7);
+  const matchIdx = existing.findIndex(
+    (item) =>
+      (record.id && item.id === record.id) ||
+      (item.student_id === record.student_id && item.shipment_month === currentMonth)
+  );
+
+  const nextEntry: CoachingBoxOrderRecord = {
+    id: record.id || (matchIdx >= 0 ? existing[matchIdx].id : `box-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`),
+    student_id: record.student_id,
+    student_name: record.student_name,
+    student_email: record.student_email,
+    plan_key: record.plan_key || 'coaching_box',
+    box_field: record.box_field,
+    shipping_address: record.shipping_address.trim(),
+    shipment_status: record.shipment_status,
+    tracking_note: (record.tracking_note || '').trim(),
+    shipment_month: currentMonth,
+    updated_at: nowIso,
+    updated_by: actorEmail,
+  };
+
+  const nextList =
+    matchIdx >= 0
+      ? existing.map((item, idx) => (idx === matchIdx ? nextEntry : item))
+      : [nextEntry, ...existing];
+
+  const res = await upsertSystemConfigRecord({
+    actorId,
+    actorName,
+    configTitle: COACHING_BOX_SHIPMENTS_CFG_TITLE,
+    payloadJson: JSON.stringify(nextList),
+  });
+  if (!res.ok) return { ok: false, error: res.error };
+
+  await recordAdminAuditLog({
+    actorId,
+    actorEmail,
+    action: 'coaching_box_shipment_updated',
+    targetUserId: isUuid(record.student_id) ? record.student_id : null,
+    targetEntity: 'coaching_box_shipments',
+    targetId: nextEntry.id,
+    reason:
+      reason?.trim() ||
+      `${record.student_name} (${record.box_field}) kutu kargo durumu "${record.shipment_status}" olarak güncellendi`,
+    metadata: {
+      box_field: record.box_field,
+      shipment_status: record.shipment_status,
+      shipment_month: currentMonth,
+    },
+  });
+
+  return { ok: true, saved: nextList };
+}
+
+export async function updateCoachingBoxShipmentStatusByAdmin(params: {
+  actorId: string;
+  actorEmail: string;
+  actorName: string;
+  studentId: string;
+  studentName: string;
+  studentEmail: string;
+  boxField: CoachingBoxField;
+  shippingAddress: string;
+  shipmentStatus: CoachingBoxShipmentStatus;
+  shipmentMonth?: string;
+  trackingNote?: string;
+}): Promise<{ ok: boolean; saved?: CoachingBoxOrderRecord[]; error?: string }> {
+  return upsertCoachingBoxOrderByAdmin({
+    actorId: params.actorId,
+    actorEmail: params.actorEmail,
+    actorName: params.actorName,
+    record: {
+      student_id: params.studentId,
+      student_name: params.studentName,
+      student_email: params.studentEmail,
+      plan_key: 'coaching_box',
+      box_field: params.boxField,
+      shipping_address: params.shippingAddress,
+      shipment_status: params.shipmentStatus,
+      shipment_month: params.shipmentMonth || new Date().toISOString().slice(0, 7),
+      tracking_note: params.trackingNote || '',
+    },
+  });
+}
+
 
 
 

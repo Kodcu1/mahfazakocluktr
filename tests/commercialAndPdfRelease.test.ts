@@ -240,3 +240,107 @@ test('Veli ve Branş Görüşmeleri branş şablonunda Eşit Ağırlık 7. ders 
   assert.equal(tsBranches.length, 5);
   assert.ok(tsBranches.some((b) => b.branchName === 'Felsefe'));
 });
+
+test('Senkronize fiyatlandırma: Birebir Koçluk, Koçluk Kutusu ve mevcut 4+4 paketler 1/3/6/12 dönemlerle eksiksizdir', async () => {
+  const {
+    BILLING_TERM_OPTIONS,
+    DEFAULT_SUBSCRIPTION_PLANS,
+    estimateSubscriptionMonthlyRevenueTry,
+    getPlanCategory,
+    getPlanTermPricingBreakdown,
+    mergeWithCanonicalPlans,
+  } = await import('../src/services/featureGate');
+  const { embedCoachingBoxMetaInNote, parseCoachingBoxMetaFromNote } = await import(
+    '../src/services/commercialService'
+  );
+
+  assert.deepEqual(BILLING_TERM_OPTIONS, [1, 3, 6, 12]);
+
+  const coachingOneOnOne = DEFAULT_SUBSCRIPTION_PLANS.find(
+    (p) => p.plan_key === 'coaching_one_on_one'
+  );
+  const coachingBox = DEFAULT_SUBSCRIPTION_PLANS.find((p) => p.plan_key === 'coaching_box');
+  assert.ok(coachingOneOnOne);
+  assert.ok(coachingBox);
+  assert.equal(getPlanCategory(coachingOneOnOne), 'coaching_box');
+  assert.equal(getPlanCategory(coachingBox), 'coaching_box');
+
+  // Mahfaza Birebir Koçluk: 3.990 / 10.770 / 20.340 / 38.300
+  assert.equal(getPlanTermPricingBreakdown(coachingOneOnOne, 1).totalPrice, 3990);
+  assert.equal(getPlanTermPricingBreakdown(coachingOneOnOne, 3).totalPrice, 10770);
+  assert.equal(getPlanTermPricingBreakdown(coachingOneOnOne, 3).monthlyEquivalent, 3590);
+  assert.equal(getPlanTermPricingBreakdown(coachingOneOnOne, 3).discountPercent, 10);
+  assert.equal(getPlanTermPricingBreakdown(coachingOneOnOne, 6).totalPrice, 20340);
+  assert.equal(getPlanTermPricingBreakdown(coachingOneOnOne, 6).monthlyEquivalent, 3390);
+  assert.equal(getPlanTermPricingBreakdown(coachingOneOnOne, 6).discountPercent, 15);
+  assert.equal(getPlanTermPricingBreakdown(coachingOneOnOne, 12).totalPrice, 38300);
+  assert.equal(getPlanTermPricingBreakdown(coachingOneOnOne, 12).monthlyEquivalent, 3192);
+  assert.equal(getPlanTermPricingBreakdown(coachingOneOnOne, 12).discountPercent, 20);
+
+  // Mahfaza Koçluk Kutusu: 5.490 / 14.820 / 27.990 / 52.700
+  assert.equal(getPlanTermPricingBreakdown(coachingBox, 1).totalPrice, 5490);
+  assert.equal(getPlanTermPricingBreakdown(coachingBox, 3).totalPrice, 14820);
+  assert.equal(getPlanTermPricingBreakdown(coachingBox, 3).monthlyEquivalent, 4940);
+  assert.equal(getPlanTermPricingBreakdown(coachingBox, 3).discountPercent, 10);
+  assert.equal(getPlanTermPricingBreakdown(coachingBox, 6).totalPrice, 27990);
+  assert.equal(getPlanTermPricingBreakdown(coachingBox, 6).monthlyEquivalent, 4665);
+  assert.equal(getPlanTermPricingBreakdown(coachingBox, 6).discountPercent, 15);
+  assert.equal(getPlanTermPricingBreakdown(coachingBox, 12).totalPrice, 52700);
+  assert.equal(getPlanTermPricingBreakdown(coachingBox, 12).monthlyEquivalent, 4392);
+  assert.equal(getPlanTermPricingBreakdown(coachingBox, 12).discountPercent, 20);
+
+  // Mevcut 4 dijital öğrenci + 4 koç paketi korunur
+  const digitalStudentKeys = DEFAULT_SUBSCRIPTION_PLANS.filter(
+    (p) => getPlanCategory(p) === 'digital_student'
+  ).map((p) => p.plan_key);
+  const coachKeys = DEFAULT_SUBSCRIPTION_PLANS.filter((p) => getPlanCategory(p) === 'coach').map(
+    (p) => p.plan_key
+  );
+  assert.deepEqual(digitalStudentKeys, [
+    'student_free',
+    'student_plus',
+    'student_pro',
+    'student_elite',
+  ]);
+  assert.deepEqual(coachKeys, [
+    'coach_free',
+    'coach_starter',
+    'coach_pro',
+    'coach_enterprise',
+  ]);
+
+  // Süper Admin fiyat güncellemesi tek kaynak merge ile anında yansır
+  const editedPlans = mergeWithCanonicalPlans([
+    { ...coachingBox, price_1m: 5990, monthly_price: 5990 },
+  ]);
+  const updatedBox = editedPlans.find((p) => p.plan_key === 'coaching_box');
+  assert.equal(updatedBox?.price_1m, 5990);
+  assert.equal(editedPlans.length, DEFAULT_SUBSCRIPTION_PLANS.length);
+
+  // MRR hesabı tek kaynaktan doğru çalışır
+  const mrr3m = estimateSubscriptionMonthlyRevenueTry(
+    {
+      id: 'sub-1',
+      user_id: 'u-1',
+      plan_key: 'coaching_box',
+      billing_period: '3m',
+      status: 'active',
+      started_at: '2026-12-01T00:00:00.000Z',
+      expires_at: '2027-03-01T00:00:00.000Z',
+    },
+    DEFAULT_SUBSCRIPTION_PLANS
+  );
+  assert.equal(mrr3m, 4940);
+
+  // Koçluk Kutusu alan & adres metadata gömme/ayrıştırma
+  const noteWithBox = embedCoachingBoxMetaInNote('Havale notu', {
+    boxField: 'EA',
+    shippingAddress: 'Kadıköy / İstanbul',
+  });
+  const parsedBox = parseCoachingBoxMetaFromNote(noteWithBox);
+  assert.deepEqual(parsedBox, {
+    boxField: 'EA',
+    shippingAddress: 'Kadıköy / İstanbul',
+  });
+});
+

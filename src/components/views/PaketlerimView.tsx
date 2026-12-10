@@ -17,9 +17,13 @@ import {
   Crown,
   Calendar,
   GraduationCap,
+  Package,
+  MapPin,
+  Truck,
 } from 'lucide-react';
 import {
   BillingTermMonths,
+  CoachingBoxField,
   CommercialAddonId,
   CommercialBasePlanId,
   CommercialBillingTerm,
@@ -42,22 +46,26 @@ import {
   parseCommercialOrderSnapshot,
 } from '../../config/commercialCatalog';
 import {
+  BILLING_TERM_META,
   BILLING_TERM_OPTIONS,
   COACH_COVERED_STUDENT_FEATURES,
+  COACHING_BOX_FIELD_OPTIONS,
   DEFAULT_ENTITLEMENTS,
   FEATURE_METADATA,
   formatBillingPeriodLabel,
   formatPlanPrice,
   getAiDailyLimitForPlan,
+  getPlanCategory,
   getPlanTermPricingBreakdown,
   getRoleTermDiscountSummary,
-  reconcilePlanWithCanonicalPricing,
+  mergeWithCanonicalPlans,
   resolveEffectivePlan,
 } from '../../services/featureGate';
 import {
   ALLOWED_RECEIPT_MIMES,
   createHavalePaymentRequest,
   createModularHavaleOrder,
+  embedCoachingBoxMetaInNote,
   getPaymentReceiptSignedUrl,
   MAX_RECEIPT_BYTES,
   uploadPaymentReceiptFile,
@@ -164,6 +172,8 @@ export function PaketlerimView({
   onRefreshCommercial,
 }: PaketlerimViewProps) {
   const [termMonths, setTermMonths] = useState<BillingTermMonths>(3);
+  const [boxField, setBoxField] = useState<CoachingBoxField>('SAY');
+  const [boxShippingAddress, setBoxShippingAddress] = useState('');
   const [userNote, setUserNote] = useState('');
   const [busyPlanKey, setBusyPlanKey] = useState<string | null>(null);
   const [uploadingReqId, setUploadingReqId] = useState<string | null>(null);
@@ -208,13 +218,28 @@ export function PaketlerimView({
     [subscription, plans, activeRole]
   );
 
+  const mergedPlans = useMemo(() => mergeWithCanonicalPlans(plans), [plans]);
+
+  const flagshipCoachingPlans = useMemo(
+    () =>
+      activeRole === 'student'
+        ? mergedPlans
+            .filter((p) => p.active && getPlanCategory(p) === 'coaching_box')
+            .sort((a, b) => a.sort_order - b.sort_order)
+        : [],
+    [mergedPlans, activeRole]
+  );
+
   const rolePlans = useMemo(
     () =>
-      plans
-        .filter((p) => p.role_target === activeRole && p.active)
-        .map(reconcilePlanWithCanonicalPricing)
+      mergedPlans
+        .filter((p) =>
+          activeRole === 'coach'
+            ? p.active && getPlanCategory(p) === 'coach'
+            : p.active && getPlanCategory(p) === 'digital_student'
+        )
         .sort((a, b) => a.sort_order - b.sort_order),
-    [plans, activeRole]
+    [mergedPlans, activeRole]
   );
 
   const roleFeatureKeys = activeRole === 'coach' ? COACH_FEATURE_KEYS : STUDENT_FEATURE_KEYS;
@@ -258,6 +283,13 @@ export function PaketlerimView({
     }
 
     setBusyPlanKey(plan.plan_key);
+    const effectiveNote =
+      plan.plan_key === 'coaching_box'
+        ? embedCoachingBoxMetaInNote(userNote, {
+            boxField,
+            shippingAddress: boxShippingAddress.trim() || undefined,
+          })
+        : userNote;
     const res = await createHavalePaymentRequest({
       userId: user.id,
       userEmail,
@@ -265,7 +297,7 @@ export function PaketlerimView({
       role: activeRole,
       plan,
       termMonths,
-      userNote,
+      userNote: effectiveNote,
     });
     setBusyPlanKey(null);
 
@@ -277,7 +309,7 @@ export function PaketlerimView({
     setUserNote('');
     setFeedback({
       type: 'success',
-      text: `Havale/EFT ödeme talebiniz (${res.request?.reference_code} · ${termMonths} Aylık · ${formatPlanPrice(
+      text: `Havale/EFT ödeme talebiniz (${res.request?.reference_code} · ${BILLING_TERM_META[termMonths].shortLabel} · ${formatPlanPrice(
         pricing.totalPrice,
         plan.currency
       )}) oluşturuldu. Lütfen aşağıdaki banka hesabına transfer yapıp dekontunuzu yükleyiniz.`,
@@ -768,22 +800,30 @@ export function PaketlerimView({
       )}
 
       {/* Billing Period Toggle & Plan Grid */}
-      <div className="space-y-4">
+      <div className="space-y-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <h3 className="text-lg font-extrabold text-[#111827]">
-              {activeRole === 'coach' ? 'Koçluk Paketleri' : 'Öğrenci Paketleri'}
+              {activeRole === 'coach'
+                ? 'Akademik Koç Paketleri'
+                : 'Birebir Koçluk, Koçluk Kutusu & Dijital Panel Paketleri'}
             </h3>
             <p className="text-xs text-[#6B7280]">
-              3, 6, 9 veya 12 aylık dönemlerden birini seçin. Ödemeler Havale/EFT ve Süper Yönetici
-              onayı ile güvenle tamamlanır.
+              Tek Seferlik (1 Ay), 3 Aylık (%10), 6 Aylık (%15) veya 12 Aylık (%20) dönemlerden
+              birini seçin. Ödemeler Havale/EFT ve Süper Yönetici onayı ile güvenle tamamlanır.
             </p>
           </div>
 
           <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-[#F3F4F6] border border-[#E5E7EB] self-start">
             {BILLING_TERM_OPTIONS.map((term) => {
               const isActive = termMonths === term;
-              const summary = getRoleTermDiscountSummary(rolePlans, activeRole, term);
+              const termMeta = BILLING_TERM_META[term];
+              const summary = getRoleTermDiscountSummary(
+                [...flagshipCoachingPlans, ...rolePlans],
+                activeRole,
+                term
+              );
+              const badge = termMeta.discountLabel || summary.badgeText;
               return (
                 <button
                   key={term}
@@ -795,8 +835,8 @@ export function PaketlerimView({
                       : 'text-[#6B7280] hover:text-[#111827]'
                   }`}
                 >
-                  <span>{term} Aylık</span>
-                  {summary.badgeText && (
+                  <span>{termMeta.shortLabel}</span>
+                  {badge && (
                     <span
                       className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${
                         isActive
@@ -806,7 +846,7 @@ export function PaketlerimView({
                           : 'bg-[#F0FDFA] text-[#0F766E]'
                       }`}
                     >
-                      {term === 12 ? `En Avantajlı · ${summary.badgeText}` : summary.badgeText}
+                      {badge}
                     </span>
                   )}
                 </button>
@@ -814,6 +854,165 @@ export function PaketlerimView({
             })}
           </div>
         </div>
+
+        {/* Flagship Birebir Koçluk & Mahfaza Koçluk Kutusu (Student View) */}
+        {activeRole === 'student' && flagshipCoachingPlans.length > 0 && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-2 text-xs font-extrabold text-[#0F766E] uppercase tracking-wider">
+                <Package className="w-4 h-4" />
+                <span>Birebir Koçluk &amp; Mahfaza Koçluk Kutusu</span>
+              </div>
+              <span className="text-[11px] text-[#6B7280]">
+                Ayda 4 saat özel ders bütçesine 30 gün tam takip + kitap kutusu
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {flagshipCoachingPlans.map((plan) => {
+                const isCurrent = effective.plan.plan_key === plan.plan_key;
+                const isBox = plan.plan_key === 'coaching_box';
+                const breakdown = getPlanTermPricingBreakdown(plan, termMonths);
+                const hasValidPrice =
+                  !breakdown.isFree && breakdown.totalPrice !== null && breakdown.totalPrice > 0;
+
+                return (
+                  <div
+                    key={plan.plan_key}
+                    className={`bg-white rounded-3xl border p-6 flex flex-col justify-between gap-5 transition ${
+                      isCurrent
+                        ? 'border-[#0F766E] ring-2 ring-[#0F766E]/20'
+                        : isBox
+                        ? 'border-[#0F766E] shadow-md'
+                        : 'border-[#E5E7EB] hover:border-[#99F6E4]'
+                    }`}
+                  >
+                    <div className="space-y-4">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h4 className="font-extrabold text-lg text-[#111827]">{plan.name}</h4>
+                            {plan.badge_label && (
+                              <span className="px-2.5 py-0.5 rounded-md bg-[#0F766E] text-white text-[10px] font-bold">
+                                {plan.badge_label}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-[#6B7280] mt-1 leading-relaxed">
+                            {plan.tagline}
+                          </p>
+                        </div>
+                        {isCurrent && (
+                          <span className="px-2.5 py-1 rounded-full bg-[#F0FDFA] text-[#0F766E] border border-[#99F6E4] text-[10px] font-bold shrink-0">
+                            Aktif Plan
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-[#F9FAFB] border border-[#E5E7EB] space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-[#6B7280] font-medium">
+                          <span>{BILLING_TERM_META[termMonths].label} Toplam</span>
+                          {breakdown.discountPercent > 0 && (
+                            <span className="px-2 py-0.5 rounded-md bg-[#FFFBEB] text-[#D97706] border border-[#FDE68A] text-[10px] font-extrabold tabular-nums">
+                              %{breakdown.discountPercent} İndirim
+                            </span>
+                          )}
+                        </div>
+                        {hasValidPrice ? (
+                          <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <div className="font-extrabold text-2xl text-[#111827] tabular-nums">
+                              {formatPlanPrice(breakdown.totalPrice, plan.currency)}
+                            </div>
+                            <div className="text-xs font-bold text-[#0F766E] tabular-nums">
+                              ≈ {formatPlanPrice(breakdown.monthlyEquivalent, plan.currency)} / ay
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="text-xs font-bold text-[#D97706]">Fiyat yapılandırılıyor</div>
+                        )}
+                      </div>
+
+                      {isBox && (
+                        <div className="p-3.5 rounded-2xl bg-[#F0FDFA] border border-[#99F6E4] space-y-2.5">
+                          <div className="flex items-center justify-between text-xs font-bold text-[#111827]">
+                            <span className="inline-flex items-center gap-1.5">
+                              <Truck className="w-4 h-4 text-[#0F766E]" />
+                              Kutu Alanını Seç (Her Ay Ücretsiz Kargo)
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                            {COACHING_BOX_FIELD_OPTIONS.map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => setBoxField(opt.id)}
+                                className={`px-2 py-2 rounded-xl text-[11px] font-bold border transition ${
+                                  boxField === opt.id
+                                    ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                                    : 'bg-white text-[#111827] border-[#E5E7EB] hover:border-[#0F766E]'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="relative">
+                            <MapPin className="w-3.5 h-3.5 text-[#6B7280] absolute left-3 top-2.5" />
+                            <input
+                              type="text"
+                              value={boxShippingAddress}
+                              onChange={(e) => setBoxShippingAddress(e.target.value)}
+                              disabled={isDemoSession}
+                              placeholder="Teslimat adresi (opsiyonel — kargo takibi için ekleyebilirsiniz)"
+                              className="w-full pl-8 pr-3 py-2 rounded-xl border border-[#E5E7EB] bg-white text-xs text-[#111827] focus:border-[#0F766E] focus:outline-none"
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      <ul className="space-y-2 text-xs">
+                        {(plan.features || []).map((feat, idx) => (
+                          <li key={idx} className="flex items-start gap-2 text-[#111827]">
+                            <CheckCircle2 className="w-4 h-4 text-[#0F766E] shrink-0 mt-0.5" />
+                            <span>{feat}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={isDemoSession || !hasValidPrice || !ibanConfigured || busyPlanKey === plan.plan_key}
+                      onClick={() => void handleCreateRequest(plan)}
+                      className={`w-full min-h-[44px] py-2.5 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                        !isDemoSession && hasValidPrice && ibanConfigured
+                          ? isBox
+                            ? 'bg-[#0F766E] hover:bg-[#115E59] text-white'
+                            : 'bg-[#111827] hover:bg-[#1F2937] text-white'
+                          : 'bg-[#F3F4F6] text-[#6B7280] cursor-not-allowed'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      {busyPlanKey === plan.plan_key
+                        ? 'Talep Oluşturuluyor...'
+                        : !hasValidPrice
+                        ? 'Fiyat Yapılandırılıyor'
+                        : !ibanConfigured
+                        ? 'IBAN Bekleniyor'
+                        : `${BILLING_TERM_META[termMonths].shortLabel} Havale/EFT Talebi Oluştur`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {activeRole === 'student' && (
+          <div className="text-xs font-extrabold text-[#111827] uppercase tracking-wider pt-2">
+            Dijital Panel (Öğrenci) Paketleri
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
           {rolePlans.map((plan) => {

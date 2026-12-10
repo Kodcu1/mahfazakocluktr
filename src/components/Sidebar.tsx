@@ -34,6 +34,7 @@ import {
   Swords,
   User,
   Wallet,
+  Package,
 } from 'lucide-react';
 import { CoachProfile, StudentProfile, UserRole } from '../types';
 import { CoachSectionTab } from './coach/CoachDashboardView';
@@ -468,6 +469,8 @@ function renderAdminModuleIcon(moduleId: AdminModuleTab) {
       return <Award className="w-4 h-4 text-[#0F766E]" />;
     case 'plans':
       return <Layers className="w-4 h-4" />;
+    case 'coaching-box':
+      return <Package className="w-4 h-4 text-[#0F766E]" />;
     case 'bank':
       return <Landmark className="w-4 h-4" />;
     case 'payments':

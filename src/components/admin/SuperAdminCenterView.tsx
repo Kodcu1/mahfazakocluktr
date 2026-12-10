@@ -24,12 +24,19 @@ import {
   Award,
   Eye,
   X,
+  Package,
+  Truck,
+  MapPin,
+  Plus,
 } from 'lucide-react';
 import {
   AdminManagedProfile,
   AdminNotification,
   BillingPeriod,
   BillingTermMonths,
+  CoachingBoxField,
+  CoachingBoxOrderRecord,
+  CoachingBoxShipmentStatus,
   CommercialServiceCatalog,
   FeatureKey,
   GameWorldConfig,
@@ -37,6 +44,7 @@ import {
   PaymentRequest,
   PaymentRequestStatus,
   PaymentSettings,
+  PlanCategory,
   PlanKey,
   SubscriptionAuditLog,
   SubscriptionEntitlement,
@@ -64,14 +72,20 @@ import {
 } from '../../config/commercialCatalog';
 import {
   addCalendarMonths,
+  BILLING_TERM_META,
   BILLING_TERM_OPTIONS,
+  COACHING_BOX_FIELD_OPTIONS,
+  COACHING_BOX_STATUS_META,
   DEFAULT_ENTITLEMENTS,
+  estimateSubscriptionMonthlyRevenueTry,
   FEATURE_METADATA,
   formatBillingPeriodLabel,
   formatPlanPrice,
+  getPlanCategory,
   getPlanPriceForTerm,
   getPlanTermPricingBreakdown,
   getTermMonthsFromBillingPeriod,
+  mergeWithCanonicalPlans,
   reconcilePlanWithCanonicalPricing,
 } from '../../services/featureGate';
 import {
@@ -82,6 +96,7 @@ import {
   grantTutoringCreditsManualByAdmin,
   grantTutoringCreditsOnApproval,
   markAdminNotificationRead,
+  parseCoachingBoxMetaFromNote,
   rejectOrRefundPaymentRequest,
   revokeUserFeatureOverrideByAdmin,
   saveCommercialCatalogByAdmin,
@@ -91,7 +106,9 @@ import {
   savePlanEntitlementByAdmin,
   saveUserFeatureOverrideByAdmin,
   sendSystemAnnouncementByAdmin,
+  updateCoachingBoxShipmentStatusByAdmin,
   updateUserControlByAdmin,
+  upsertCoachingBoxOrderByAdmin,
 } from '../../services/commercialService';
 import {
   approveXpTopUpOrderManual,
@@ -148,6 +165,7 @@ export type AdminModuleTab =
   | 'leagues'
   | 'xp-economy'
   | 'plans'
+  | 'coaching-box'
   | 'bank'
   | 'payments'
   | 'announcements'
@@ -160,6 +178,7 @@ export const SUPER_ADMIN_MODULES: Array<{ id: AdminModuleTab; label: string }> =
   { id: 'leagues', label: 'Lig ve Sezon Yönetimi' },
   { id: 'xp-economy', label: 'XP Ekonomi ve Kural Yönetimi' },
   { id: 'plans', label: 'Paket & Hizmet Yönetimi' },
+  { id: 'coaching-box', label: 'Koçluk Kutusu & Kargo Takibi' },
   { id: 'bank', label: 'Banka & IBAN Ayarları' },
   { id: 'payments', label: 'Ödeme Talepleri & Dekontlar' },
   { id: 'announcements', label: 'Toplu Duyuru Merkezi' },
@@ -185,6 +204,7 @@ interface SuperAdminCenterViewProps {
   commercialCatalog?: CommercialServiceCatalog;
   tutoringWallets?: TutoringCreditWallet[];
   tutoringLogs?: TutoringSessionLog[];
+  coachingBoxOrders?: CoachingBoxOrderRecord[];
   adminXpTransactions?: XpTransaction[];
   adminXpTransactionsError?: string | null;
   allXpTopUpOrders?: XpTopUpOrder[];
@@ -221,6 +241,7 @@ export function SuperAdminCenterView({
   commercialCatalog = DEFAULT_COMMERCIAL_SERVICE_CATALOG,
   tutoringWallets = [],
   tutoringLogs = [],
+  coachingBoxOrders = [],
   adminXpTransactions = [],
   adminXpTransactionsError = null,
   allXpTopUpOrders = [],
@@ -255,15 +276,29 @@ export function SuperAdminCenterView({
   const [editGoldDelta, setEditGoldDelta] = useState<string>('0');
   const [editLeague, setEditLeague] = useState<string>('');
   const [userActionReason, setUserActionReason] = useState<string>('');
-  const [assignPlanKey, setAssignPlanKey] = useState<PlanKey>('student_pro');
+  const [assignPlanKey, setAssignPlanKey] = useState<PlanKey>('coaching_box');
   const [assignBillingPeriod, setAssignBillingPeriod] = useState<BillingPeriod>('3m');
   const [assignReason, setAssignReason] = useState<string>('');
+  const [assignBoxField, setAssignBoxField] = useState<CoachingBoxField>('SAY');
+  const [assignBoxAddress, setAssignBoxAddress] = useState<string>('');
   const [overrideFeatureKey, setOverrideFeatureKey] = useState<FeatureKey>('student.ai_companion_chat');
   const [overrideEnabled, setOverrideEnabled] = useState<boolean>(true);
   const [overrideDurationDays, setOverrideDurationDays] = useState<'7' | '30' | '90' | 'forever'>('30');
   const [overrideLimitValue, setOverrideLimitValue] = useState<string>('');
   const [overrideReason, setOverrideReason] = useState<string>('');
   const [copiedInvite, setCopiedInvite] = useState(false);
+
+  // Module 3B: Koçluk Kutusu & Kargo Takibi state
+  const [boxStatusFilter, setBoxStatusFilter] = useState<'all' | CoachingBoxShipmentStatus>('all');
+  const [boxFieldFilter, setBoxFieldFilter] = useState<'all' | CoachingBoxField>('all');
+  const [boxSearch, setBoxSearch] = useState('');
+  const [newBoxStudentId, setNewBoxStudentId] = useState('');
+  const [newBoxField, setNewBoxField] = useState<CoachingBoxField>('SAY');
+  const [newBoxAddress, setNewBoxAddress] = useState('');
+  const [newBoxMonth, setNewBoxMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [newBoxTracking, setNewBoxTracking] = useState('');
+  const [boxAddressDrafts, setBoxAddressDrafts] = useState<Record<string, string>>({});
+  const [boxTrackingDrafts, setBoxTrackingDrafts] = useState<Record<string, string>>({});
 
   // Module 3: Plan catalog editor, dynamic modular commercial catalog & tutoring credits
   const [planDrafts, setPlanDrafts] = useState<Record<string, SubscriptionPlan>>({});
@@ -334,18 +369,90 @@ export function SuperAdminCenterView({
     [adminNotifications]
   );
 
-  // KPIs strictly from real DB records (revenue ONLY from status === 'approved')
+  const syncedPlans = useMemo(() => mergeWithCanonicalPlans(plans), [plans]);
+  const students = useMemo(() => allProfiles.filter((p) => p.role === 'student'), [allProfiles]);
+  const currentMonthKey = useMemo(() => new Date().toISOString().slice(0, 7), []);
+
+  // Reconcile stored cargo records + active coaching_box subscribers + coaching_box payment requests
+  const resolvedBoxOrders = useMemo<CoachingBoxOrderRecord[]>(() => {
+    const byStudentKey = new Map<string, CoachingBoxOrderRecord>();
+    for (const rec of coachingBoxOrders) {
+      byStudentKey.set(`${rec.student_id}:${rec.shipment_month}`, rec);
+    }
+
+    const boxSubs = allSubscriptions.filter(
+      (s) =>
+        s.plan_key === 'coaching_box' &&
+        s.status === 'active' &&
+        (!s.expires_at || new Date(s.expires_at).getTime() > Date.now())
+    );
+
+    for (const sub of boxSubs) {
+      const hasAnyRecord = coachingBoxOrders.some((r) => r.student_id === sub.user_id);
+      if (hasAnyRecord) continue;
+      const profile = allProfiles.find((p) => p.id === sub.user_id);
+      const latestReq = allPaymentRequests.find(
+        (r) => r.user_id === sub.user_id && r.plan_key === 'coaching_box'
+      );
+      const parsedMeta = parseCoachingBoxMetaFromNote(latestReq?.user_note);
+      const synthetic: CoachingBoxOrderRecord = {
+        id: `box_${sub.user_id}_${currentMonthKey}`,
+        student_id: sub.user_id,
+        student_name: profile?.full_name || latestReq?.user_name || 'Koçluk Kutusu Öğrencisi',
+        student_email: profile?.email || latestReq?.user_email || '',
+        plan_key: 'coaching_box',
+        box_field: parsedMeta?.boxField || 'SAY',
+        shipping_address: parsedMeta?.shippingAddress || '',
+        shipment_month: currentMonthKey,
+        shipment_status: 'preparing',
+        tracking_note: '',
+        updated_at: sub.updated_at || new Date().toISOString(),
+      };
+      byStudentKey.set(`${synthetic.student_id}:${synthetic.shipment_month}`, synthetic);
+    }
+
+    return Array.from(byStudentKey.values()).sort(
+      (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+    );
+  }, [coachingBoxOrders, allSubscriptions, allProfiles, allPaymentRequests, currentMonthKey]);
+
+  const filteredBoxOrders = useMemo(() => {
+    const q = boxSearch.trim().toLowerCase();
+    return resolvedBoxOrders.filter((rec) => {
+      if (boxStatusFilter !== 'all' && rec.shipment_status !== boxStatusFilter) return false;
+      if (boxFieldFilter !== 'all' && rec.box_field !== boxFieldFilter) return false;
+      if (!q) return true;
+      return (
+        rec.student_name.toLowerCase().includes(q) ||
+        rec.student_email.toLowerCase().includes(q) ||
+        (rec.shipping_address || '').toLowerCase().includes(q) ||
+        (rec.tracking_note || '').toLowerCase().includes(q)
+      );
+    });
+  }, [resolvedBoxOrders, boxStatusFilter, boxFieldFilter, boxSearch]);
+
+  // KPIs strictly from real DB records (revenue ONLY from status === 'approved' + active MRR from synced plans)
   const metrics = useMemo(() => {
     const totalUsers = allProfiles.length;
     const studentCount = allProfiles.filter((p) => p.role === 'student').length;
     const coachCount = allProfiles.filter((p) => p.role === 'coach').length;
-    const paidActiveCount = allSubscriptions.filter(
+    const activePaidSubs = allSubscriptions.filter(
       (s) =>
         s.status === 'active' &&
         s.plan_key !== 'student_free' &&
         s.plan_key !== 'coach_free' &&
         (!s.expires_at || new Date(s.expires_at).getTime() > Date.now())
+    );
+    const paidActiveCount = activePaidSubs.length;
+    const estimatedActiveMrr = activePaidSubs.reduce(
+      (sum, s) => sum + estimateSubscriptionMonthlyRevenueTry(s, syncedPlans),
+      0
+    );
+    const activeBoxCount = resolvedBoxOrders.length;
+    const preparingBoxCount = resolvedBoxOrders.filter(
+      (b) => b.shipment_status === 'preparing'
     ).length;
+
     const pendingReviewCount = allPaymentRequests.filter(
       (r) => r.status === 'under_review' || r.status === 'awaiting_payment'
     ).length;
@@ -374,12 +481,15 @@ export function SuperAdminCenterView({
       studentCount,
       coachCount,
       paidActiveCount,
+      estimatedActiveMrr,
+      activeBoxCount,
+      preparingBoxCount,
       pendingReviewCount,
       pendingXpTopUpCount,
       totalApprovedRevenue,
       monthlyApprovedRevenue,
     };
-  }, [allProfiles, allSubscriptions, allPaymentRequests, allXpTopUpOrders]);
+  }, [allProfiles, allSubscriptions, allPaymentRequests, allXpTopUpOrders, syncedPlans, resolvedBoxOrders]);
 
   const bankDraftCheck = useMemo(() => validateBankSettingsForPayment(bankDraft), [bankDraft]);
 
@@ -497,18 +607,154 @@ export function SuperAdminCenterView({
       existingSubscription: existingSub,
       reason: assignReason,
     });
+    if (!res.ok) {
+      setBusyKey(null);
+      setFeedback({ type: 'error', text: res.error || 'Paket atanamadı.' });
+      return;
+    }
+
+    if (assignPlanKey === 'coaching_box') {
+      await upsertCoachingBoxOrderByAdmin({
+        actorId,
+        actorEmail,
+        actorName,
+        record: {
+          student_id: selectedUser.id,
+          student_name: selectedUser.full_name,
+          student_email: selectedUser.email,
+          plan_key: 'coaching_box',
+          box_field: assignBoxField,
+          shipping_address: assignBoxAddress.trim(),
+          shipment_month: currentMonthKey,
+          shipment_status: 'preparing',
+          tracking_note: '',
+        },
+      });
+    }
+
+    setBusyKey(null);
+    const assignedPlanLabel =
+      syncedPlans.find((p) => p.plan_key === assignPlanKey)?.name || assignPlanKey;
+    setFeedback({
+      type: 'success',
+      text: `${selectedUser.full_name} için ${assignedPlanLabel} (${
+        isFree ? 'Free' : `${months} Aylık`
+      }) paketi atandı${
+        assignPlanKey === 'coaching_box' ? ` ve ${assignBoxField} kargo takip kaydı oluşturuldu` : ''
+      }.`,
+    });
+    setAssignReason('');
+    setAssignBoxAddress('');
+    await onRefreshCommercial();
+  };
+
+  const handleUpdateBoxShipmentStatus = async (
+    order: CoachingBoxOrderRecord,
+    nextStatus: CoachingBoxShipmentStatus
+  ) => {
+    setFeedback(null);
+    setBusyKey(`box-status-${order.id}-${nextStatus}`);
+    const draftAddr = boxAddressDrafts[order.id] ?? order.shipping_address;
+    const draftTrack = boxTrackingDrafts[order.id] ?? order.tracking_note ?? '';
+
+    const res = await updateCoachingBoxShipmentStatusByAdmin({
+      actorId,
+      actorEmail,
+      actorName,
+      studentId: order.student_id,
+      studentName: order.student_name,
+      studentEmail: order.student_email,
+      boxField: order.box_field,
+      shippingAddress: draftAddr,
+      shipmentStatus: nextStatus,
+      shipmentMonth: order.shipment_month,
+      trackingNote: draftTrack || undefined,
+    });
     setBusyKey(null);
     if (!res.ok) {
-      setFeedback({ type: 'error', text: res.error || 'Paket atanamadı.' });
+      setFeedback({ type: 'error', text: res.error || 'Kargo durumu güncellenemedi.' });
       return;
     }
     setFeedback({
       type: 'success',
-      text: `${selectedUser.full_name} için ${assignPlanKey} (${
-        isFree ? 'Free' : `${months} Aylık`
-      }) paketi atandı ve audit log'a kaydedildi.`,
+      text: `${order.student_name} (${order.box_field}) kargo durumu "${COACHING_BOX_STATUS_META[nextStatus].label}" olarak güncellendi.`,
     });
-    setAssignReason('');
+    await onRefreshCommercial();
+  };
+
+  const handleSaveBoxOrderDetails = async (
+    order: CoachingBoxOrderRecord,
+    nextField: CoachingBoxField
+  ) => {
+    setFeedback(null);
+    setBusyKey(`box-save-${order.id}`);
+    const draftAddr = boxAddressDrafts[order.id] ?? order.shipping_address;
+    const draftTrack = boxTrackingDrafts[order.id] ?? order.tracking_note ?? '';
+    const res = await upsertCoachingBoxOrderByAdmin({
+      actorId,
+      actorEmail,
+      actorName,
+      record: {
+        id: order.id,
+        student_id: order.student_id,
+        student_name: order.student_name,
+        student_email: order.student_email,
+        plan_key: 'coaching_box',
+        box_field: nextField,
+        shipping_address: draftAddr,
+        shipment_month: order.shipment_month,
+        shipment_status: order.shipment_status,
+        tracking_note: draftTrack || '',
+      },
+    });
+    setBusyKey(null);
+    if (!res.ok) {
+      setFeedback({ type: 'error', text: res.error || 'Kutu bilgileri kaydedilemedi.' });
+      return;
+    }
+    setFeedback({
+      type: 'success',
+      text: `${order.student_name} için alan (${nextField}) ve kargo adresi kaydedildi.`,
+    });
+    await onRefreshCommercial();
+  };
+
+  const handleCreateBoxOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    const targetStudent = students.find((s) => s.id === newBoxStudentId);
+    if (!targetStudent) {
+      setFeedback({ type: 'error', text: 'Lütfen listeden bir öğrenci seçiniz.' });
+      return;
+    }
+    setBusyKey('create-box-order');
+    const res = await upsertCoachingBoxOrderByAdmin({
+      actorId,
+      actorEmail,
+      actorName,
+      record: {
+        student_id: targetStudent.id,
+        student_name: targetStudent.full_name,
+        student_email: targetStudent.email,
+        plan_key: 'coaching_box',
+        box_field: newBoxField,
+        shipping_address: newBoxAddress.trim(),
+        shipment_month: newBoxMonth || currentMonthKey,
+        shipment_status: 'preparing',
+        tracking_note: newBoxTracking.trim(),
+      },
+    });
+    setBusyKey(null);
+    if (!res.ok) {
+      setFeedback({ type: 'error', text: res.error || 'Kutu gönderim kaydı eklenemedi.' });
+      return;
+    }
+    setNewBoxAddress('');
+    setNewBoxTracking('');
+    setFeedback({
+      type: 'success',
+      text: `${targetStudent.full_name} için ${newBoxMonth} dönemi (${newBoxField}) Koçluk Kutusu kargo kaydı eklendi.`,
+    });
     await onRefreshCommercial();
   };
 
@@ -587,13 +833,22 @@ export function SuperAdminCenterView({
   const handleSavePlan = async (plan: SubscriptionPlan) => {
     const draft = getPlanDraft(plan);
     setBusyKey(`plan-${plan.plan_key}`);
-    const res = await savePlanCatalogByAdmin({ actorId, actorEmail, plan: draft });
+    const res = await savePlanCatalogByAdmin({
+      actorId,
+      actorEmail,
+      actorName,
+      plan: draft,
+      allPlans: syncedPlans,
+    });
     setBusyKey(null);
     if (!res.ok) {
       setFeedback({ type: 'error', text: res.error || 'Paket kaydedilemedi.' });
       return;
     }
-    setFeedback({ type: 'success', text: `${draft.name} katalog ayarları güncellendi.` });
+    setFeedback({
+      type: 'success',
+      text: `${draft.name} güncellendi — Ana Sayfa ve Paketlerim ekranında canlı olarak senkronize edildi.`,
+    });
     await onRefreshCommercial();
   };
 
@@ -660,12 +915,33 @@ export function SuperAdminCenterView({
       actorName,
       request: req,
     });
+    if (req.plan_key === 'coaching_box') {
+      const boxMeta = parseCoachingBoxMetaFromNote(req.user_note);
+      await upsertCoachingBoxOrderByAdmin({
+        actorId,
+        actorEmail,
+        actorName,
+        record: {
+          student_id: req.user_id,
+          student_name: req.user_name || 'Koçluk Kutusu Öğrencisi',
+          student_email: req.user_email || '',
+          plan_key: 'coaching_box',
+          box_field: boxMeta?.boxField || 'SAY',
+          shipping_address: boxMeta?.shippingAddress || '',
+          shipment_month: currentMonthKey,
+          shipment_status: 'preparing',
+          tracking_note: '',
+        },
+      });
+    }
     setBusyKey(null);
     setFeedback({
       type: 'success',
       text:
         creditRes.creditsAdded > 0
           ? `${req.reference_code} talebi onaylandı, abonelik aktive edildi ve öğrenciye ${creditRes.creditsAdded} adet (50 dk) özel ders kredisi tanımlandı.`
+          : req.plan_key === 'coaching_box'
+          ? `${req.reference_code} talebi onaylandı, abonelik aktive edildi ve Koçluk Kutusu kargo takip listesine eklendi.`
           : `${req.reference_code} talebi atomik olarak onaylandı ve abonelik aktive edildi.`,
     });
     await onRefreshCommercial();
@@ -831,6 +1107,12 @@ export function SuperAdminCenterView({
     { id: 'leagues', label: 'Lig ve Sezon Yönetimi', icon: <Trophy className="w-4 h-4 text-[#D97706]" /> },
     { id: 'xp-economy', label: 'XP Ekonomi ve Kural Yönetimi', icon: <Award className="w-4 h-4 text-[#0F766E]" /> },
     { id: 'plans', label: 'Paket & Hizmet Yönetimi', icon: <Layers className="w-4 h-4" /> },
+    {
+      id: 'coaching-box',
+      label: 'Koçluk Kutusu & Kargo Takibi',
+      icon: <Package className="w-4 h-4 text-[#0F766E]" />,
+      badge: metrics.preparingBoxCount,
+    },
     { id: 'bank', label: 'Banka & IBAN Ayarları', icon: <Landmark className="w-4 h-4" /> },
     {
       id: 'payments',
@@ -937,7 +1219,7 @@ export function SuperAdminCenterView({
         {/* MODULE 1: OVERVIEW */}
         {activeModule === 'overview' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 tabular-nums">
             <div className="bg-white p-5 rounded-2xl border border-[#E5E7EB]">
               <div className="text-xs text-[#6B7280]">Toplam Kayıtlı Hesap</div>
               <div className="text-2xl font-extrabold text-[#111827] mt-1">
@@ -949,11 +1231,23 @@ export function SuperAdminCenterView({
             </div>
 
             <div className="bg-white p-5 rounded-2xl border border-[#E5E7EB]">
-              <div className="text-xs text-[#6B7280]">Aktif Ücretli Abonelik</div>
-              <div className="text-2xl font-extrabold text-[#0F766E] mt-1">
-                {metrics.paidActiveCount}
+              <div className="text-xs text-[#6B7280]">Aktif Ücretli &amp; Tahmini MRR</div>
+              <div className="text-xl font-extrabold text-[#0F766E] mt-1">
+                {formatPlanPrice(metrics.estimatedActiveMrr)}/ay
               </div>
-              <div className="text-[11px] text-[#6B7280] mt-1">Süresi geçerli paketler</div>
+              <div className="text-[11px] text-[#6B7280] mt-1">
+                {metrics.paidActiveCount} aktif ücretli abonelik
+              </div>
+            </div>
+
+            <div className="bg-white p-5 rounded-2xl border border-[#E5E7EB]">
+              <div className="text-xs text-[#6B7280]">Koçluk Kutusu Kargo</div>
+              <div className="text-2xl font-extrabold text-[#0F766E] mt-1">
+                {metrics.activeBoxCount}
+              </div>
+              <div className="text-[11px] text-[#6B7280] mt-1">
+                {metrics.preparingBoxCount} hazırlanıyor · aylık kargo
+              </div>
             </div>
 
             <div className="bg-white p-5 rounded-2xl border border-[#E5E7EB]">
@@ -970,12 +1264,23 @@ export function SuperAdminCenterView({
                 {formatPlanPrice(metrics.monthlyApprovedRevenue)}
               </div>
               <div className="text-[11px] text-[#6B7280] mt-1">
-                Toplam: {formatPlanPrice(metrics.totalApprovedRevenue)} (Yalnızca approved)
+                Toplam: {formatPlanPrice(metrics.totalApprovedRevenue)}
               </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <button
+              type="button"
+              onClick={() => setActiveModule('coaching-box')}
+              className="p-5 rounded-2xl bg-white border border-[#99F6E4] hover:border-[#0F766E] text-left transition"
+            >
+              <Package className="w-5 h-5 text-[#0F766E] mb-2" />
+              <div className="font-bold text-sm text-[#111827]">Koçluk Kutusu &amp; Kargo Takibi</div>
+              <p className="text-xs text-[#6B7280] mt-1">
+                SAY/EA/SÖZ/KPSS kutu öğrencilerinin aylık kargo durumlarını tek tıkla güncelle.
+              </p>
+            </button>
             <button
               type="button"
               onClick={() => setActiveModule('payments')}
@@ -995,7 +1300,7 @@ export function SuperAdminCenterView({
               <Layers className="w-5 h-5 text-[#0F766E] mb-2" />
               <div className="font-bold text-sm text-[#111827]">Paket Fiyatlarını Yapılandır</div>
               <p className="text-xs text-[#6B7280] mt-1">
-                3/6/9/12 aylık fiyatları ve koç kontenjanlarını tanımla.
+                1/3/6/12 aylık fiyatları düzenle — Ana Sayfa ile anında senkronize olur.
               </p>
             </button>
             <button
@@ -1004,7 +1309,7 @@ export function SuperAdminCenterView({
               className="p-5 rounded-2xl bg-white border border-[#E5E7EB] hover:border-[#0F766E] text-left transition"
             >
               <Landmark className="w-5 h-5 text-[#D97706] mb-2" />
-              <div className="font-bold text-sm text-[#111827]">Banka & IBAN Ayarları</div>
+              <div className="font-bold text-sm text-[#111827]">Banka &amp; IBAN Ayarları</div>
               <p className="text-xs text-[#6B7280] mt-1">
                 {paymentSettings.iban ? 'IBAN tanımlı' : 'Henüz IBAN tanımlanmadı'} · Buradan yönet.
               </p>
@@ -1269,11 +1574,33 @@ export function SuperAdminCenterView({
                     }}
                     className="w-full rounded-xl border border-[#E5E7EB] px-3 py-2 text-xs text-[#111827] bg-white focus:outline-none focus:border-[#0F766E]"
                   >
-                    {plans.map((pl) => (
-                      <option key={pl.plan_key} value={pl.plan_key}>
-                        {pl.name} ({pl.role_target === 'coach' ? 'Koç' : 'Öğrenci'})
-                      </option>
-                    ))}
+                    <optgroup label="Birebir Koçluk & Kutu">
+                      {syncedPlans
+                        .filter((pl) => getPlanCategory(pl) === 'coaching_box')
+                        .map((pl) => (
+                          <option key={pl.plan_key} value={pl.plan_key}>
+                            {pl.name}
+                          </option>
+                        ))}
+                    </optgroup>
+                    <optgroup label="Dijital Panel (Öğrenci)">
+                      {syncedPlans
+                        .filter((pl) => getPlanCategory(pl) === 'digital_student')
+                        .map((pl) => (
+                          <option key={pl.plan_key} value={pl.plan_key}>
+                            {pl.name}
+                          </option>
+                        ))}
+                    </optgroup>
+                    <optgroup label="Akademik Koçlar">
+                      {syncedPlans
+                        .filter((pl) => getPlanCategory(pl) === 'coach')
+                        .map((pl) => (
+                          <option key={pl.plan_key} value={pl.plan_key}>
+                            {pl.name}
+                          </option>
+                        ))}
+                    </optgroup>
                   </select>
 
                   <div className="grid grid-cols-2 gap-2 items-center">
@@ -1284,10 +1611,10 @@ export function SuperAdminCenterView({
                       className="rounded-xl border border-[#E5E7EB] px-3 py-2 text-xs text-[#111827] bg-white disabled:bg-[#F9FAFB] focus:outline-none focus:border-[#0F766E]"
                     >
                       <option value="free">Free (Süresiz)</option>
-                      <option value="3m">3 Aylık</option>
-                      <option value="6m">6 Aylık</option>
-                      <option value="9m">9 Aylık</option>
-                      <option value="12m">12 Aylık</option>
+                      <option value="monthly">Tek Seferlik (1 Ay)</option>
+                      <option value="3m">3 Aylık (%10 İndirim)</option>
+                      <option value="6m">6 Aylık (%15 İndirim)</option>
+                      <option value="12m">12 Aylık (%20 İndirim)</option>
                     </select>
                     <div className="rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-2 text-[11px] text-[#6B7280] tabular-nums">
                       {(() => {
@@ -1316,6 +1643,37 @@ export function SuperAdminCenterView({
                       })()}
                     </div>
                   </div>
+
+                  {assignPlanKey === 'coaching_box' && (
+                    <div className="p-3 rounded-xl bg-[#F0FDFA] border border-[#99F6E4] space-y-2">
+                      <div className="text-[11px] font-bold text-[#0F766E]">
+                        Koçluk Kutusu Alan &amp; Kargo Adresi
+                      </div>
+                      <div className="grid grid-cols-4 gap-1">
+                        {COACHING_BOX_FIELD_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setAssignBoxField(opt.id)}
+                            className={`py-1.5 rounded-lg text-[11px] font-bold border transition ${
+                              assignBoxField === opt.id
+                                ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                                : 'bg-white text-[#111827] border-[#E5E7EB]'
+                            }`}
+                          >
+                            {opt.shortLabel}
+                          </button>
+                        ))}
+                      </div>
+                      <input
+                        type="text"
+                        value={assignBoxAddress}
+                        onChange={(e) => setAssignBoxAddress(e.target.value)}
+                        placeholder="Kargo teslimat adresi (opsiyonel)"
+                        className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs text-[#111827] focus:outline-none focus:border-[#0F766E]"
+                      />
+                    </div>
+                  )}
 
                   <input
                     type="text"
@@ -2021,198 +2379,236 @@ export function SuperAdminCenterView({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {plans.map((plan) => {
-              const draft = getPlanDraft(plan);
-              return (
-                <div
-                  key={plan.plan_key}
-                  className="bg-white rounded-3xl border border-[#E5E7EB] p-5 space-y-4"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F766E]">
-                        {plan.role_target === 'coach' ? 'Koç Paketi' : 'Öğrenci Paketi'} ·{' '}
-                        {plan.plan_key}
-                      </span>
-                      <input
-                        type="text"
-                        value={draft.name}
-                        onChange={(e) =>
-                          updatePlanDraft(plan.plan_key, { name: e.target.value }, plan)
-                        }
-                        className="block w-full font-extrabold text-base text-[#111827] border-b border-transparent focus:border-[#0F766E] focus:outline-none mt-0.5"
-                      />
-                    </div>
-                    <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#111827]">
-                      <input
-                        type="checkbox"
-                        checked={draft.active}
-                        onChange={(e) =>
-                          updatePlanDraft(plan.plan_key, { active: e.target.checked }, plan)
-                        }
-                        className="accent-[#0F766E]"
-                      />
-                      Aktif
-                    </label>
-                  </div>
-
-                  <input
-                    type="text"
-                    value={draft.tagline}
-                    onChange={(e) =>
-                      updatePlanDraft(plan.plan_key, { tagline: e.target.value }, plan)
-                    }
-                    className="w-full rounded-xl border border-[#E5E7EB] px-3 py-2 text-xs text-[#111827] focus:outline-none focus:border-[#0F766E]"
-                  />
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                    {(BILLING_TERM_OPTIONS as BillingTermMonths[]).map((term) => {
-                      const fieldName = `price_${term}m` as
-                        | 'price_3m'
-                        | 'price_6m'
-                        | 'price_9m'
-                        | 'price_12m';
-                      const val = getPlanPriceForTerm(draft, term);
-                      const bd = getPlanTermPricingBreakdown(draft, term);
-                      return (
-                        <div key={term} className="space-y-1">
-                          <label className="block text-[#6B7280] font-semibold">
-                            {term} Aylık (₺)
+          {/* Categorized Synchronized Plan Editor (Synced 1:1 with Landing Page) */}
+          {(
+            [
+              {
+                cat: 'coaching_box' as PlanCategory,
+                title: 'Birebir Koçluk & Mahfaza Koçluk Kutusu (Amiral Paketler)',
+                subtitle:
+                  'Burada yaptığınız fiyat veya açıklama değişiklikleri Ana Sayfa 1. sekmesiyle anında senkronize olur.',
+              },
+              {
+                cat: 'digital_student' as PlanCategory,
+                title: 'Dijital Panel (Öğrenci) Paketleri',
+                subtitle: 'Free, Plus, Pro ve Elite dijital öğrenci paketleri.',
+              },
+              {
+                cat: 'coach' as PlanCategory,
+                title: 'Akademik Koç Paketleri',
+                subtitle: 'Koç Free, Başlangıç, Profesyonel ve Kurumsal paketleri.',
+              },
+            ] as const
+          ).map((group) => {
+            const groupPlans = syncedPlans
+              .filter((p) => getPlanCategory(p) === group.cat)
+              .sort((a, b) => a.sort_order - b.sort_order);
+            if (groupPlans.length === 0) return null;
+            return (
+              <div key={group.cat} className="space-y-3">
+                <div>
+                  <h3 className="text-base font-extrabold text-[#111827]">{group.title}</h3>
+                  <p className="text-xs text-[#6B7280]">{group.subtitle}</p>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  {groupPlans.map((plan) => {
+                    const draft = getPlanDraft(plan);
+                    return (
+                      <div
+                        key={plan.plan_key}
+                        className={`bg-white rounded-3xl border p-5 space-y-4 ${
+                          plan.plan_key === 'coaching_box'
+                            ? 'border-[#0F766E]/60'
+                            : 'border-[#E5E7EB]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F766E]">
+                              {group.cat === 'coaching_box'
+                                ? 'Amiral Paket'
+                                : plan.role_target === 'coach'
+                                ? 'Koç Paketi'
+                                : 'Öğrenci Dijital'}{' '}
+                              · {plan.plan_key}
+                            </span>
+                            <input
+                              type="text"
+                              value={draft.name}
+                              onChange={(e) =>
+                                updatePlanDraft(plan.plan_key, { name: e.target.value }, plan)
+                              }
+                              className="block w-full font-extrabold text-base text-[#111827] border-b border-transparent focus:border-[#0F766E] focus:outline-none mt-0.5"
+                            />
+                          </div>
+                          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#111827] shrink-0">
+                            <input
+                              type="checkbox"
+                              checked={draft.active}
+                              onChange={(e) =>
+                                updatePlanDraft(plan.plan_key, { active: e.target.checked }, plan)
+                              }
+                              className="accent-[#0F766E]"
+                            />
+                            Aktif
                           </label>
-                          <input
-                            type="number"
-                            min={0}
-                            step="1"
-                            disabled={
-                              plan.plan_key === 'student_free' || plan.plan_key === 'coach_free'
-                            }
-                            value={val ?? ''}
-                            placeholder="0"
-                            onChange={(e) => {
-                              const nextPrice =
-                                e.target.value === '' ? null : Number(e.target.value);
-                              updatePlanDraft(
-                                plan.plan_key,
-                                {
-                                  [fieldName]: nextPrice,
-                                  ...(term === 3 && nextPrice !== null
-                                    ? { monthly_price: Math.round(nextPrice / 3) }
-                                    : {}),
-                                  ...(term === 12 && nextPrice !== null
-                                    ? { yearly_price: nextPrice }
-                                    : {}),
-                                },
-                                plan
-                              );
-                            }}
-                            className="w-full rounded-xl border border-[#E5E7EB] px-2.5 py-2 text-xs text-[#111827] tabular-nums disabled:bg-[#F9FAFB] focus:outline-none focus:border-[#0F766E]"
-                          />
-                          {!bd.isFree && bd.monthlyEquivalent !== null && (
-                            <div className="text-[10px] text-[#0F766E] font-medium tabular-nums">
-                              ≈ {formatPlanPrice(bd.monthlyEquivalent)}/ay
-                              {bd.discountPercent > 0 ? ` · %${bd.discountPercent} ind.` : ''}
+                        </div>
+
+                        <input
+                          type="text"
+                          value={draft.tagline}
+                          onChange={(e) =>
+                            updatePlanDraft(plan.plan_key, { tagline: e.target.value }, plan)
+                          }
+                          className="w-full rounded-xl border border-[#E5E7EB] px-3 py-2 text-xs text-[#111827] focus:outline-none focus:border-[#0F766E]"
+                        />
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                          {(BILLING_TERM_OPTIONS as BillingTermMonths[]).map((term) => {
+                            const val = getPlanPriceForTerm(draft, term);
+                            const bd = getPlanTermPricingBreakdown(draft, term);
+                            return (
+                              <div key={term} className="space-y-1">
+                                <label className="block text-[#6B7280] font-semibold">
+                                  {term === 1 ? '1 Ay (₺)' : `${term} Aylık (₺)`}
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="1"
+                                  disabled={
+                                    plan.plan_key === 'student_free' ||
+                                    plan.plan_key === 'coach_free'
+                                  }
+                                  value={val ?? ''}
+                                  placeholder="0"
+                                  onChange={(e) => {
+                                    const nextPrice =
+                                      e.target.value === '' ? null : Number(e.target.value);
+                                    const patch: Partial<SubscriptionPlan> =
+                                      term === 1
+                                        ? { price_1m: nextPrice, monthly_price: nextPrice }
+                                        : term === 3
+                                        ? { price_3m: nextPrice }
+                                        : term === 6
+                                        ? { price_6m: nextPrice }
+                                        : { price_12m: nextPrice, yearly_price: nextPrice };
+                                    updatePlanDraft(plan.plan_key, patch, plan);
+                                  }}
+                                  className="w-full rounded-xl border border-[#E5E7EB] px-2.5 py-2 text-xs text-[#111827] tabular-nums disabled:bg-[#F9FAFB] focus:outline-none focus:border-[#0F766E]"
+                                />
+                                {!bd.isFree && bd.monthlyEquivalent !== null && (
+                                  <div className="text-[10px] text-[#0F766E] font-medium tabular-nums">
+                                    ≈ {formatPlanPrice(bd.monthlyEquivalent)}/ay
+                                    {bd.discountPercent > 0 ? ` · %${bd.discountPercent} ind.` : ''}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                          {plan.role_target === 'coach' && (
+                            <div>
+                              <label className="block text-[#6B7280] mb-1">Max Öğrenci</label>
+                              <input
+                                type="number"
+                                value={draft.max_students ?? ''}
+                                onChange={(e) =>
+                                  updatePlanDraft(
+                                    plan.plan_key,
+                                    {
+                                      max_students:
+                                        e.target.value === '' ? null : Number(e.target.value),
+                                    },
+                                    plan
+                                  )
+                                }
+                                className="w-full rounded-xl border border-[#E5E7EB] px-2.5 py-2 text-xs text-[#111827] tabular-nums focus:outline-none focus:border-[#0F766E]"
+                              />
                             </div>
                           )}
+                          <div>
+                            <label className="block text-[#6B7280] mb-1">Görev Limiti</label>
+                            <input
+                              type="number"
+                              value={draft.task_limit ?? ''}
+                              placeholder="Sınırsız"
+                              onChange={(e) =>
+                                updatePlanDraft(
+                                  plan.plan_key,
+                                  {
+                                    task_limit:
+                                      e.target.value === '' ? null : Number(e.target.value),
+                                  },
+                                  plan
+                                )
+                              }
+                              className="w-full rounded-xl border border-[#E5E7EB] px-2.5 py-2 text-xs text-[#111827] tabular-nums focus:outline-none focus:border-[#0F766E]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[#6B7280] mb-1">Deneme Limiti</label>
+                            <input
+                              type="number"
+                              value={draft.exam_limit ?? ''}
+                              placeholder="Sınırsız"
+                              onChange={(e) =>
+                                updatePlanDraft(
+                                  plan.plan_key,
+                                  {
+                                    exam_limit:
+                                      e.target.value === '' ? null : Number(e.target.value),
+                                  },
+                                  plan
+                                )
+                              }
+                              className="w-full rounded-xl border border-[#E5E7EB] px-2.5 py-2 text-xs text-[#111827] tabular-nums focus:outline-none focus:border-[#0F766E]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[#6B7280] mb-1">Depolama (MB)</label>
+                            <input
+                              type="number"
+                              value={draft.proof_storage_mb ?? ''}
+                              placeholder="MB"
+                              onChange={(e) =>
+                                updatePlanDraft(
+                                  plan.plan_key,
+                                  {
+                                    proof_storage_mb:
+                                      e.target.value === '' ? null : Number(e.target.value),
+                                  },
+                                  plan
+                                )
+                              }
+                              className="w-full rounded-xl border border-[#E5E7EB] px-2.5 py-2 text-xs text-[#111827] tabular-nums focus:outline-none focus:border-[#0F766E]"
+                            />
+                          </div>
                         </div>
-                      );
-                    })}
-                  </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                    {plan.role_target === 'coach' && (
-                      <div>
-                        <label className="block text-[#6B7280] mb-1">Max Öğrenci</label>
-                        <input
-                          type="number"
-                          value={draft.max_students ?? ''}
-                          onChange={(e) =>
-                            updatePlanDraft(
-                              plan.plan_key,
-                              {
-                                max_students:
-                                  e.target.value === '' ? null : Number(e.target.value),
-                              },
-                              plan
-                            )
-                          }
-                          className="w-full rounded-xl border border-[#E5E7EB] px-2.5 py-2 text-xs text-[#111827] tabular-nums focus:outline-none focus:border-[#0F766E]"
-                        />
+                        <button
+                          type="button"
+                          disabled={busyKey === `plan-${plan.plan_key}`}
+                          onClick={() => void handleSavePlan(plan)}
+                          className="w-full py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white font-bold text-xs transition"
+                        >
+                          {busyKey === `plan-${plan.plan_key}`
+                            ? 'Kaydediliyor...'
+                            : 'Paketi Kaydet & Ana Sayfayla Senkronize Et'}
+                        </button>
                       </div>
-                    )}
-                    <div>
-                      <label className="block text-[#6B7280] mb-1">Görev Limiti</label>
-                      <input
-                        type="number"
-                        value={draft.task_limit ?? ''}
-                        placeholder="Sınırsız"
-                        onChange={(e) =>
-                          updatePlanDraft(
-                            plan.plan_key,
-                            {
-                              task_limit: e.target.value === '' ? null : Number(e.target.value),
-                            },
-                            plan
-                          )
-                        }
-                        className="w-full rounded-xl border border-[#E5E7EB] px-2.5 py-2 text-xs text-[#111827] tabular-nums focus:outline-none focus:border-[#0F766E]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[#6B7280] mb-1">Deneme Limiti</label>
-                      <input
-                        type="number"
-                        value={draft.exam_limit ?? ''}
-                        placeholder="Sınırsız"
-                        onChange={(e) =>
-                          updatePlanDraft(
-                            plan.plan_key,
-                            {
-                              exam_limit: e.target.value === '' ? null : Number(e.target.value),
-                            },
-                            plan
-                          )
-                        }
-                        className="w-full rounded-xl border border-[#E5E7EB] px-2.5 py-2 text-xs text-[#111827] tabular-nums focus:outline-none focus:border-[#0F766E]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[#6B7280] mb-1">Depolama (MB)</label>
-                      <input
-                        type="number"
-                        value={draft.proof_storage_mb ?? ''}
-                        placeholder="MB"
-                        onChange={(e) =>
-                          updatePlanDraft(
-                            plan.plan_key,
-                            {
-                              proof_storage_mb:
-                                e.target.value === '' ? null : Number(e.target.value),
-                            },
-                            plan
-                          )
-                        }
-                        className="w-full rounded-xl border border-[#E5E7EB] px-2.5 py-2 text-xs text-[#111827] tabular-nums focus:outline-none focus:border-[#0F766E]"
-                      />
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={busyKey === `plan-${plan.plan_key}`}
-                    onClick={() => void handleSavePlan(plan)}
-                    className="w-full py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white font-bold text-xs transition"
-                  >
-                    {busyKey === `plan-${plan.plan_key}` ? 'Kaydediliyor...' : 'Paketi Kaydet'}
-                  </button>
+                    );
+                  })}
                 </div>
-              );
-            })}
-          </div>
+              </div>
+            );
+          })}
 
           {/* Live Feature Entitlement Matrix */}
           {(['student', 'coach'] as const).map((roleTarget) => {
-            const rolePlans = plans.filter((p) => p.role_target === roleTarget);
+            const rolePlans = syncedPlans.filter((p) => p.role_target === roleTarget);
             const roleFeatures = (Object.keys(FEATURE_METADATA) as FeatureKey[]).filter(
               (fk) => FEATURE_METADATA[fk].role === roleTarget
             );
@@ -2300,6 +2696,283 @@ export function SuperAdminCenterView({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* MODULE 3B: KOÇLUK KUTUSU & KARGO TAKİBİ */}
+      {activeModule === 'coaching-box' && (
+        <div className="space-y-6">
+          {/* KPI Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
+            <div className="bg-white p-5 rounded-2xl border border-[#E5E7EB]">
+              <div className="text-xs text-[#6B7280]">Toplam Kutu Öğrencisi</div>
+              <div className="text-2xl font-extrabold text-[#111827] mt-1">
+                {resolvedBoxOrders.length}
+              </div>
+              <div className="text-[11px] text-[#6B7280] mt-1">Aktif kutu &amp; gönderi kaydı</div>
+            </div>
+            <div className="bg-white p-5 rounded-2xl border border-[#FDE68A]">
+              <div className="text-xs text-[#B45309] font-semibold">Hazırlanıyor</div>
+              <div className="text-2xl font-extrabold text-[#D97706] mt-1">
+                {resolvedBoxOrders.filter((o) => o.shipment_status === 'preparing').length}
+              </div>
+              <div className="text-[11px] text-[#6B7280] mt-1">Paketleme sırasındaki kutular</div>
+            </div>
+            <div className="bg-white p-5 rounded-2xl border border-[#BFDBFE]">
+              <div className="text-xs text-[#1D4ED8] font-semibold">Kargolandı</div>
+              <div className="text-2xl font-extrabold text-[#1D4ED8] mt-1">
+                {resolvedBoxOrders.filter((o) => o.shipment_status === 'shipped').length}
+              </div>
+              <div className="text-[11px] text-[#6B7280] mt-1">Kargoya teslim edilenler</div>
+            </div>
+            <div className="bg-white p-5 rounded-2xl border border-[#99F6E4]">
+              <div className="text-xs text-[#0F766E] font-semibold">Teslim Edildi</div>
+              <div className="text-2xl font-extrabold text-[#0F766E] mt-1">
+                {resolvedBoxOrders.filter((o) => o.shipment_status === 'delivered').length}
+              </div>
+              <div className="text-[11px] text-[#6B7280] mt-1">Öğrenciye ulaşan kutular</div>
+            </div>
+          </div>
+
+          {/* Quick Add Monthly Box Order */}
+          <form
+            onSubmit={handleCreateBoxOrder}
+            className="bg-white rounded-3xl border border-[#E5E7EB] p-5 sm:p-6 space-y-4"
+          >
+            <div className="flex items-center gap-2">
+              <Plus className="w-4 h-4 text-[#0F766E]" />
+              <h3 className="text-sm font-extrabold text-[#111827]">
+                Yeni Aylık Koçluk Kutusu Kargo Kaydı Ekle
+              </h3>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+              <select
+                value={newBoxStudentId}
+                onChange={(e) => setNewBoxStudentId(e.target.value)}
+                className="rounded-xl border border-[#E5E7EB] bg-white px-3 py-2.5 text-[#111827] focus:border-[#0F766E] focus:outline-none"
+              >
+                <option value="">Öğrenci seçiniz...</option>
+                {students.map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {st.full_name} ({st.email})
+                  </option>
+                ))}
+              </select>
+              <select
+                value={newBoxField}
+                onChange={(e) => setNewBoxField(e.target.value as CoachingBoxField)}
+                className="rounded-xl border border-[#E5E7EB] bg-white px-3 py-2.5 text-[#111827] font-semibold focus:border-[#0F766E] focus:outline-none"
+              >
+                {COACHING_BOX_FIELD_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="month"
+                value={newBoxMonth}
+                onChange={(e) => setNewBoxMonth(e.target.value)}
+                className="rounded-xl border border-[#E5E7EB] px-3 py-2.5 text-[#111827] focus:border-[#0F766E] focus:outline-none"
+              />
+              <input
+                type="text"
+                value={newBoxAddress}
+                onChange={(e) => setNewBoxAddress(e.target.value)}
+                placeholder="Teslimat adresi..."
+                className="rounded-xl border border-[#E5E7EB] px-3 py-2.5 text-[#111827] focus:border-[#0F766E] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={busyKey === 'create-box-order'}
+                className="py-2.5 px-4 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white font-bold transition"
+              >
+                {busyKey === 'create-box-order' ? 'Ekleniyor...' : 'Kargo Kaydı Ekle'}
+              </button>
+            </div>
+          </form>
+
+          {/* Filter & Cargo List */}
+          <div className="bg-white rounded-3xl border border-[#E5E7EB] p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-extrabold text-[#111827] flex items-center gap-2">
+                  <Truck className="w-5 h-5 text-[#0F766E]" />
+                  <span>Aylık Koçluk Kutusu Kargo Takip Listesi</span>
+                </h3>
+                <p className="text-xs text-[#6B7280] mt-0.5">
+                  Kutu alanını (SAY/EA/SÖZ/KPSS), teslimat adresini ve kargo durumunu tek tıkla
+                  güncelleyin.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[#6B7280] absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    value={boxSearch}
+                    onChange={(e) => setBoxSearch(e.target.value)}
+                    placeholder="Öğrenci veya adres ara..."
+                    className="pl-8 pr-3 py-2 rounded-xl border border-[#E5E7EB] text-xs focus:border-[#0F766E] focus:outline-none"
+                  />
+                </div>
+                <select
+                  value={boxFieldFilter}
+                  onChange={(e) => setBoxFieldFilter(e.target.value as 'all' | CoachingBoxField)}
+                  className="rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 font-semibold text-[#111827]"
+                >
+                  <option value="all">Tüm Alanlar</option>
+                  {COACHING_BOX_FIELD_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.shortLabel}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={boxStatusFilter}
+                  onChange={(e) =>
+                    setBoxStatusFilter(e.target.value as 'all' | CoachingBoxShipmentStatus)
+                  }
+                  className="rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 font-semibold text-[#111827]"
+                >
+                  <option value="all">Tüm Durumlar</option>
+                  <option value="preparing">Hazırlanıyor</option>
+                  <option value="shipped">Kargolandı</option>
+                  <option value="delivered">Teslim Edildi</option>
+                </select>
+              </div>
+            </div>
+
+            {filteredBoxOrders.length === 0 ? (
+              <div className="p-10 text-center rounded-2xl bg-[#F9FAFB] border border-dashed border-[#E5E7EB] text-xs text-[#6B7280]">
+                Henüz filtrelere uyan Mahfaza Koçluk Kutusu kargo kaydı bulunmuyor. Öğrenciler
+                Koçluk Kutusu paketini satın aldığında veya yukarıdan manuel kayıt eklendiğinde
+                burada otomatik listelenir.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredBoxOrders.map((order) => {
+                  const statusMeta = COACHING_BOX_STATUS_META[order.shipment_status];
+                  const addrVal = boxAddressDrafts[order.id] ?? order.shipping_address ?? '';
+                  const trackVal = boxTrackingDrafts[order.id] ?? order.tracking_note ?? '';
+                  return (
+                    <div
+                      key={order.id}
+                      className="p-4 rounded-2xl bg-[#F9FAFB] border border-[#E5E7EB] space-y-3"
+                    >
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-extrabold text-sm text-[#111827]">
+                              {order.student_name}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-[#111827] text-white text-[10px] font-bold">
+                              {order.box_field}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${statusMeta.colorCls}`}
+                            >
+                              {statusMeta.label}
+                            </span>
+                            <span className="text-[11px] font-mono text-[#6B7280]">
+                              Dönem: {order.shipment_month}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-[#6B7280] mt-0.5">
+                            {order.student_email}
+                          </div>
+                        </div>
+
+                        {/* One-Click Shipment Status Controls */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {(['preparing', 'shipped', 'delivered'] as CoachingBoxShipmentStatus[]).map(
+                            (st) => {
+                              const active = order.shipment_status === st;
+                              return (
+                                <button
+                                  key={st}
+                                  type="button"
+                                  disabled={busyKey === `box-status-${order.id}-${st}`}
+                                  onClick={() => void handleUpdateBoxShipmentStatus(order, st)}
+                                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition ${
+                                    active
+                                      ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                                      : 'bg-white text-[#111827] border-[#E5E7EB] hover:border-[#0F766E]'
+                                  }`}
+                                >
+                                  {COACHING_BOX_STATUS_META[st].label}
+                                </button>
+                              );
+                            }
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-12 gap-2 text-xs">
+                        <div className="md:col-span-2">
+                          <select
+                            value={order.box_field}
+                            onChange={(e) =>
+                              void handleSaveBoxOrderDetails(
+                                order,
+                                e.target.value as CoachingBoxField
+                              )
+                            }
+                            className="w-full rounded-xl border border-[#E5E7EB] bg-white px-2.5 py-2 text-xs font-bold text-[#111827]"
+                          >
+                            {COACHING_BOX_FIELD_OPTIONS.map((opt) => (
+                              <option key={opt.id} value={opt.id}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="md:col-span-6 relative">
+                          <MapPin className="w-3.5 h-3.5 text-[#6B7280] absolute left-2.5 top-2.5" />
+                          <input
+                            type="text"
+                            value={addrVal}
+                            onChange={(e) =>
+                              setBoxAddressDrafts((prev) => ({
+                                ...prev,
+                                [order.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Teslimat adresi giriniz..."
+                            className="w-full pl-8 pr-3 py-2 rounded-xl border border-[#E5E7EB] bg-white text-xs text-[#111827]"
+                          />
+                        </div>
+                        <div className="md:col-span-2">
+                          <input
+                            type="text"
+                            value={trackVal}
+                            onChange={(e) =>
+                              setBoxTrackingDrafts((prev) => ({
+                                ...prev,
+                                [order.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Kargo takip no"
+                            className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] bg-white text-xs text-[#111827] font-mono"
+                          />
+                        </div>
+                        <div className="md:col-span-2">
+                          <button
+                            type="button"
+                            disabled={busyKey === `box-save-${order.id}`}
+                            onClick={() => void handleSaveBoxOrderDetails(order, order.box_field)}
+                            className="w-full py-2 px-3 rounded-xl bg-[#111827] hover:bg-[#1F2937] text-white font-bold text-xs transition"
+                          >
+                            {busyKey === `box-save-${order.id}` ? 'Kaydediliyor...' : 'Bilgileri Kaydet'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
