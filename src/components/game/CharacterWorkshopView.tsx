@@ -759,7 +759,7 @@ export const CharacterWorkshopView: React.FC<CharacterWorkshopViewProps> = ({
       {/* ===================================================================== */}
       {/* 3-PANEL GAME WARDROBE (Desktop lg+) / COMPACT TOP PREVIEW + SHELF (Mobile) */}
       {/* ===================================================================== */}
-      <div className="grid grid-cols-1 lg:grid-cols-[240px_minmax(340px,0.85fr)_minmax(420px,1.15fr)] gap-3.5 items-stretch lg:h-[calc(100vh-190px)] lg:min-h-[540px] lg:max-h-[760px]">
+      <div className="grid grid-cols-1 lg:grid-cols-[240px_minmax(340px,0.85fr)_minmax(420px,1.15fr)] gap-3.5 items-stretch lg:h-[calc(100vh-190px)] lg:min-h-[560px] lg:max-h-[780px]">
         {/* PANEL 1 (Desktop Left): Clean Category Sidebar */}
         <aside className="hidden lg:flex flex-col gap-1.5 rounded-2xl border border-[#E5E7EB] student-dark:border-slate-700/80 bg-white student-dark:bg-[#131B2E] p-2.5 h-full min-h-0 overflow-y-auto overscroll-contain">
           <div className="px-2 py-1 text-[11px] font-bold text-[#6B7280] student-dark:text-slate-400">
@@ -855,8 +855,8 @@ export const CharacterWorkshopView: React.FC<CharacterWorkshopViewProps> = ({
             showControlsOverlay
             heightClass={
               mobileStageExpanded
-                ? 'h-[370px] sm:h-[430px] lg:h-auto lg:flex-1 lg:min-h-[340px]'
-                : 'h-[285px] sm:h-[340px] lg:h-auto lg:flex-1 lg:min-h-[340px]'
+                ? 'h-[370px] sm:h-[430px] lg:h-auto lg:flex-1 lg:min-h-[420px]'
+                : 'h-[285px] sm:h-[340px] lg:h-auto lg:flex-1 lg:min-h-[420px]'
             }
           />
 
@@ -948,31 +948,6 @@ export const CharacterWorkshopView: React.FC<CharacterWorkshopViewProps> = ({
             </div>
           )}
 
-          {/* Quick 10-slot strip beneath stage on Desktop */}
-          <div className="hidden lg:grid grid-cols-5 gap-1.5 pt-1">
-            {SLOT_CATEGORY_ORDER.map((slot) => {
-              const Icon = getSlotIcon(slot);
-              const eqId = effectiveStageAppearance[getSlotAppearanceKey(slot)] as string;
-              const eqItem = catalog.find((c) => c.id === eqId);
-              const isSelected = activeCategory === slot;
-              return (
-                <button
-                  key={`strip-${slot}`}
-                  type="button"
-                  title={`${CHARACTER_SLOT_LABELS[slot]}: ${eqItem?.name || 'Varsayılan'}`}
-                  onClick={() => handleSelectCategory(slot)}
-                  className={`rounded-xl border px-2 py-1.5 flex items-center justify-center gap-1 text-[10px] font-bold transition ${
-                    isSelected
-                      ? 'bg-sky-500/20 border-sky-400 text-sky-200'
-                      : 'bg-slate-900/80 border-slate-700/70 text-slate-300 hover:border-sky-400/60'
-                  }`}
-                >
-                  <Icon className="w-3 h-3 shrink-0" />
-                  <span className="truncate">{CHARACTER_SLOT_LABELS[slot]}</span>
-                </button>
-              );
-            })}
-          </div>
         </div>
 
         {/* MOBILE Horizontal Category Bar (< lg) */}

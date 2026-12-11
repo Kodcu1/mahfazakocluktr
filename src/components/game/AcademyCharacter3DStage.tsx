@@ -63,21 +63,21 @@ interface AcademyCharacter3DStageProps {
 }
 
 const FULL_CAMERA_PRESET_COORDS: Record<CharacterCameraPreset, [number, number, number]> = {
-  front: [0, 1.06, 3.6],
-  'three-quarter': [1.34, 1.14, 3.28],
-  side: [3.45, 1.06, 0.16],
-  back: [0, 1.12, -3.6],
+  front: [0, 1.02, 3.42],
+  'three-quarter': [1.22, 1.08, 3.18],
+  side: [3.35, 1.04, 0.16],
+  back: [0, 1.08, -3.45],
 };
 
 const PORTRAIT_CAMERA_PRESET_COORDS: Record<CharacterCameraPreset, [number, number, number]> = {
-  front: [0, 1.58, 0.94],
-  'three-quarter': [0.4, 1.6, 0.86],
-  side: [0.94, 1.58, 0.06],
-  back: [0, 1.6, -0.94],
+  front: [0, 1.56, 0.96],
+  'three-quarter': [0.34, 1.57, 0.9],
+  side: [0.95, 1.56, 0.06],
+  back: [0, 1.58, -0.96],
 };
 
-const FULL_TARGET_COORDS: [number, number, number] = [0, 0.9, 0];
-const PORTRAIT_TARGET_COORDS: [number, number, number] = [0, 1.54, 0.02];
+const FULL_TARGET_COORDS: [number, number, number] = [0, 0.92, 0];
+const PORTRAIT_TARGET_COORDS: [number, number, number] = [0, 1.5, 0.02];
 
 const STUDY_CAMERA_PRESET_COORDS: Record<CharacterCameraPreset, [number, number, number]> = {
   front: [0.24, 1.46, 2.02],
@@ -124,32 +124,32 @@ const STAGE_THEMES: Record<
   akademi: {
     label: 'Akademi',
     bgCss: (frameMain) =>
-      `radial-gradient(circle at 50% 34%, ${frameMain}33 0%, #0D162C 52%, #050914 100%)`,
-    glowCss: 'rgba(56, 189, 248, 0.16)',
-    hemiSky: '#DBEAFE',
-    hemiGround: '#1E293B',
-    rimColor: '#38BDF8',
-    keyColor: '#FFF5E8',
+      `radial-gradient(circle at 50% 34%, ${frameMain}26 0%, #15253E 42%, #0B1528 74%, #060C18 100%)`,
+    glowCss: 'rgba(253, 224, 165, 0.14)',
+    hemiSky: '#FFF8EE',
+    hemiGround: '#3E4C63',
+    rimColor: '#FFD6A5',
+    keyColor: '#FFF4E4',
   },
   kale: {
     label: 'Kale Avlusu',
     bgCss: () =>
-      'radial-gradient(circle at 50% 32%, rgba(217, 119, 6, 0.25) 0%, #1E2433 54%, #0C1018 100%)',
-    glowCss: 'rgba(251, 191, 36, 0.17)',
-    hemiSky: '#FEF3C7',
-    hemiGround: '#292524',
-    rimColor: '#F59E0B',
-    keyColor: '#FFF7ED',
+      'radial-gradient(circle at 50% 34%, rgba(245, 158, 11, 0.22) 0%, #232A3C 46%, #121726 78%, #0A0E17 100%)',
+    glowCss: 'rgba(253, 212, 130, 0.18)',
+    hemiSky: '#FFF6E0',
+    hemiGround: '#4A3F35',
+    rimColor: '#FCD34D',
+    keyColor: '#FFF5E6',
   },
   sezon: {
     label: 'Sezon',
     bgCss: () =>
-      'radial-gradient(circle at 50% 32%, rgba(16, 185, 129, 0.26) 0%, #0F1F2E 54%, #050D17 100%)',
-    glowCss: 'rgba(52, 211, 153, 0.17)',
-    hemiSky: '#D1FAE5',
-    hemiGround: '#132A2E',
-    rimColor: '#34D399',
-    keyColor: '#F0FDFA',
+      'radial-gradient(circle at 50% 34%, rgba(20, 184, 166, 0.22) 0%, #132A3B 46%, #0B1B29 78%, #061019 100%)',
+    glowCss: 'rgba(110, 231, 183, 0.16)',
+    hemiSky: '#F0FDF9',
+    hemiGround: '#2A434A',
+    rimColor: '#99F6E4',
+    keyColor: '#FFF8F0',
   },
 };
 
@@ -370,7 +370,7 @@ export const AcademyCharacter3DStage: React.FC<AcademyCharacter3DStageProps> = (
     renderer.setPixelRatio(isSoftware ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.14;
+    renderer.toneMappingExposure = 1.18;
     renderer.shadowMap.enabled = false;
 
     const width = Math.max(container.clientWidth, 200);
@@ -394,24 +394,25 @@ export const AcademyCharacter3DStage: React.FC<AcademyCharacter3DStageProps> = (
     scene.environment = envRT.texture;
     roomEnv.dispose();
 
-    const hemi = new THREE.HemisphereLight(themeConfig.hemiSky, themeConfig.hemiGround, 1.05);
+    // Warm 3-Point Studio Rig (luminous Pixar / Genshin fantasy academy finish, zero harsh brow shadows)
+    const hemi = new THREE.HemisphereLight(themeConfig.hemiSky, themeConfig.hemiGround, 1.3);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(themeConfig.keyColor, 2.1);
-    keyLight.position.set(2.4, 4.1, 3.6);
+    const keyLight = new THREE.DirectionalLight(themeConfig.keyColor, 1.85);
+    keyLight.position.set(2.0, 3.05, 3.85);
     scene.add(keyLight);
 
-    const beautyFill = new THREE.DirectionalLight('#FFF1F2', 0.62);
-    beautyFill.position.set(0.3, 1.65, 3.1);
+    const beautyFill = new THREE.DirectionalLight('#FFEAEF', 0.95);
+    beautyFill.position.set(-0.2, 1.56, 3.6);
     scene.add(beautyFill);
 
-    const rimLight = new THREE.DirectionalLight(themeConfig.rimColor, 1.42);
-    rimLight.position.set(-2.6, 2.7, -3.1);
+    const rimLight = new THREE.DirectionalLight(themeConfig.rimColor, 1.65);
+    rimLight.position.set(-2.35, 2.55, -2.95);
     scene.add(rimLight);
 
-    const fillLight = new THREE.DirectionalLight('#E0E7FF', 0.65);
-    fillLight.position.set(-2.2, 1.4, 2.2);
-    scene.add(fillLight);
+    const sideFill = new THREE.DirectionalLight('#F3E8FF', 0.56);
+    sideFill.position.set(-2.45, 1.75, 2.15);
+    scene.add(sideFill);
 
     lightsRef.current = { hemi, key: keyLight, rim: rimLight };
 
@@ -712,15 +713,22 @@ export const AcademyCharacter3DStage: React.FC<AcademyCharacter3DStageProps> = (
       {/* CENTER: Unobstructed Centered Character Stage */}
       <div className="relative flex-1 min-h-0 flex items-center justify-center">
         {useFallback2D ? (
-          <div className="w-full h-full flex flex-col items-center justify-center p-2">
+          <div
+            onClick={() => onTalkToHero?.()}
+            className={`w-full h-full flex flex-col items-center justify-center p-2 ${
+              onTalkToHero ? 'cursor-pointer' : ''
+            }`}
+          >
             <AcademyCharacterCanvas
               appearance={appearance}
               catalog={catalog}
               evolutionRank={evolutionRank}
               academicLevel={academicLevel}
               size="hero"
+              showFrame={false}
               portraitMode={activeFocus === 'portrait'}
               animationIntensity={animationIntensity}
+              className="!w-full !h-full max-w-[340px] max-h-[450px] !rounded-2xl"
             />
           </div>
         ) : (

@@ -152,15 +152,15 @@ function liftDarkHairTint(hex: string): THREE.Color {
   return c;
 }
 
-function getSoftBlushTexture(tintHex = '#F43F5E'): THREE.CanvasTexture | null {
-  const key = `blush:${tintHex}`;
+function getSoftBlushTexture(tintHex = '#FB7185'): THREE.CanvasTexture | null {
+  const key = `blush:v2:${tintHex}`;
   const cached = dynamicTextureCache.get(key);
   if (cached) return cached;
   if (typeof document === 'undefined') return null;
 
   const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
+  canvas.width = 128;
+  canvas.height = 128;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
@@ -169,12 +169,13 @@ function getSoftBlushTexture(tintHex = '#F43F5E'): THREE.CanvasTexture | null {
   const g = Math.round(c.g * 255);
   const b = Math.round(c.b * 255);
 
-  const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-  grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.52)`);
-  grad.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, 0.22)`);
+  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 60);
+  grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.62)`);
+  grad.addColorStop(0.45, `rgba(${r}, ${g}, ${b}, 0.28)`);
+  grad.addColorStop(0.8, `rgba(${r}, ${g}, ${b}, 0.08)`);
   grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 64, 64);
+  ctx.fillRect(0, 0, 128, 128);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -184,11 +185,264 @@ function getSoftBlushTexture(tintHex = '#F43F5E'): THREE.CanvasTexture | null {
 }
 
 /**
- * Generates an iris-only recolored eye texture on an offscreen canvas with luminous gradient ring
- * and crisp dual anime catchlights for stylized Fantasy Academy characters.
+ * Generates a silky anime hair strand texture with subtle root-to-tip shading,
+ * fine hair fiber striations, and a soft anime halo specular highlight band.
+ */
+function getStylizedHairTexture(hairHex: string): THREE.CanvasTexture | null {
+  const key = `hairTex:v2:${hairHex}`;
+  const cached = dynamicTextureCache.get(key);
+  if (cached) return cached;
+  if (typeof document === 'undefined') return null;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const base = liftDarkHairTint(hairHex);
+  const rootCol = base.clone().multiplyScalar(0.76);
+  const midCol = base.clone().lerp(new THREE.Color('#FFF7ED'), 0.08);
+  const tipCol = base.clone().lerp(new THREE.Color('#FEF3C7'), 0.16);
+  const sheenCol = base.clone().lerp(new THREE.Color('#FFFFFF'), 0.56);
+
+  const toRgb = (col: THREE.Color, a = 1) =>
+    `rgba(${Math.round(col.r * 255)}, ${Math.round(col.g * 255)}, ${Math.round(col.b * 255)}, ${a})`;
+
+  // Vertical root -> mid -> sunlit tip gradient
+  const vGrad = ctx.createLinearGradient(0, 0, 0, 256);
+  vGrad.addColorStop(0, toRgb(rootCol));
+  vGrad.addColorStop(0.32, toRgb(midCol));
+  vGrad.addColorStop(0.75, toRgb(base));
+  vGrad.addColorStop(1, toRgb(tipCol));
+  ctx.fillStyle = vGrad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Fine silky strand striations
+  for (let x = 0; x < 256; x += 3) {
+    const wave = Math.sin(x * 0.27) * 0.5 + 0.5;
+    ctx.fillStyle = wave > 0.5 ? toRgb(sheenCol, 0.12) : toRgb(rootCol, 0.14);
+    ctx.fillRect(x, 0, 1.5, 256);
+  }
+
+  // Soft curved anime specular halo band (upper-mid region)
+  const haloGrad = ctx.createLinearGradient(0, 52, 0, 124);
+  haloGrad.addColorStop(0, toRgb(sheenCol, 0));
+  haloGrad.addColorStop(0.45, toRgb(sheenCol, 0.36));
+  haloGrad.addColorStop(0.65, toRgb(sheenCol, 0.18));
+  haloGrad.addColorStop(1, toRgb(sheenCol, 0));
+  ctx.fillStyle = haloGrad;
+  ctx.fillRect(0, 52, 256, 72);
+
+  // Subtle edge vignette so overlapping hair panels show crisp silhouette depth
+  const hGrad = ctx.createLinearGradient(0, 0, 256, 0);
+  hGrad.addColorStop(0, toRgb(rootCol, 0.34));
+  hGrad.addColorStop(0.18, 'rgba(0,0,0,0)');
+  hGrad.addColorStop(0.82, 'rgba(0,0,0,0)');
+  hGrad.addColorStop(1, toRgb(rootCol, 0.34));
+  ctx.fillStyle = hGrad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  dynamicTextureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Builds a smooth, tapered, curved anime hair ribbon panel along a 3D CatmullRomCurve3.
+ * Replaces crude tubular/sausage strands with sculpted arched hair sheets that taper
+ * organically to feathered tips and catch soft studio specular highlights.
+ */
+function buildSculptedHairRibbon(
+  points: THREE.Vector3[],
+  options: {
+    baseWidth: number;
+    tipWidth?: number;
+    archHeight?: number;
+    lengthSegments?: number;
+    widthSegments?: number;
+    normalHint?: THREE.Vector3;
+    twistEnd?: number;
+  }
+): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(points);
+  const segL = options.lengthSegments ?? 18;
+  const segW = options.widthSegments ?? 4;
+  const baseW = options.baseWidth;
+  const tipW = options.tipWidth ?? 0.002;
+  const archH = options.archHeight ?? baseW * 0.24;
+  const twistEnd = options.twistEnd ?? 0;
+
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  const upFallback = new THREE.Vector3(0, 1, 0);
+  const tangent = new THREE.Vector3();
+  const side = new THREE.Vector3();
+  const outNormal = new THREE.Vector3();
+  const hint = options.normalHint ? options.normalHint.clone().normalize() : null;
+
+  for (let i = 0; i <= segL; i++) {
+    const t = i / segL;
+    const center = curve.getPoint(t);
+    curve.getTangent(t, tangent).normalize();
+
+    // Smooth organic width taper: slightly plump near upper-mid, feathered at tip
+    const envelope = Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.5) * (1 - Math.pow(t, 1.55)) + (1 - t) * 0.45;
+    const widthFactor = THREE.MathUtils.clamp(envelope * 0.85 + 0.15 * (1 - t), 0, 1);
+    const halfW = THREE.MathUtils.lerp(tipW * 0.5, baseW * 0.5, widthFactor);
+    const localArch = archH * (0.35 + 0.65 * widthFactor);
+
+    if (hint) {
+      outNormal.copy(hint);
+      // Make outNormal orthogonal to tangent
+      outNormal.addScaledVector(tangent, -outNormal.dot(tangent));
+      if (outNormal.lengthSq() < 0.0001) {
+        outNormal.set(center.x, 0.15, center.z + 0.05).normalize();
+      } else {
+        outNormal.normalize();
+      }
+    } else {
+      outNormal.set(center.x, 0.12, center.z + 0.04);
+      outNormal.addScaledVector(tangent, -outNormal.dot(tangent));
+      if (outNormal.lengthSq() < 0.0001) {
+        outNormal.set(0, 0, 1);
+      } else {
+        outNormal.normalize();
+      }
+    }
+
+    side.crossVectors(outNormal, tangent);
+    if (side.lengthSq() < 0.0001) {
+      side.crossVectors(upFallback, tangent);
+    }
+    side.normalize();
+    outNormal.crossVectors(tangent, side).normalize();
+
+    if (twistEnd !== 0) {
+      const ang = twistEnd * t;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      const sx = side.x * ca + outNormal.x * sa;
+      const sy = side.y * ca + outNormal.y * sa;
+      const sz = side.z * ca + outNormal.z * sa;
+      const nx = -side.x * sa + outNormal.x * ca;
+      const ny = -side.y * sa + outNormal.y * ca;
+      const nz = -side.z * sa + outNormal.z * ca;
+      side.set(sx, sy, sz);
+      outNormal.set(nx, ny, nz);
+    }
+
+    for (let j = 0; j <= segW; j++) {
+      const u = j / segW; // 0..1 across width
+      const s = u * 2 - 1; // -1..1
+      // Convex dome profile across width so ribbon catches smooth specular highlight
+      const dome = (1 - s * s) * localArch;
+      const vx = center.x + side.x * (s * halfW) + outNormal.x * dome;
+      const vy = center.y + side.y * (s * halfW) + outNormal.y * dome;
+      const vz = center.z + side.z * (s * halfW) + outNormal.z * dome;
+      positions.push(vx, vy, vz);
+      uvs.push(u, 1 - t);
+    }
+  }
+
+  const rowStride = segW + 1;
+  for (let i = 0; i < segL; i++) {
+    for (let j = 0; j < segW; j++) {
+      const a = i * rowStride + j;
+      const b = a + 1;
+      const c = (i + 1) * rowStride + j;
+      const d = c + 1;
+      indices.push(a, c, b);
+      indices.push(b, c, d);
+    }
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geom.setIndex(indices);
+  geom.computeVertexNormals();
+  return geom;
+}
+
+/**
+ * Builds a delicate sculpted satin ribbon bow with soft folded loops and flowing tails.
+ */
+function buildSatinRibbonBow(
+  colorHex: string,
+  scale = 1,
+  disposables: Array<{ dispose: () => void }>
+): THREE.Group {
+  const bowGroup = new THREE.Group();
+  const satinMat = new THREE.MeshPhysicalMaterial({
+    color: colorHex,
+    roughness: 0.3,
+    metalness: 0.06,
+    sheen: 0.85,
+    sheenRoughness: 0.28,
+    sheenColor: new THREE.Color('#FFF1F2'),
+    side: THREE.DoubleSide,
+  });
+  const knotMat = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(colorHex).lerp(new THREE.Color('#FFFFFF'), 0.14),
+    roughness: 0.28,
+    metalness: 0.08,
+    sheen: 0.9,
+    sheenColor: new THREE.Color('#FFFFFF'),
+  });
+  disposables.push(satinMat, knotMat);
+
+  // Folded ribbon loops (left & right)
+  const loopGeo = new THREE.TorusGeometry(0.014 * scale, 0.0052 * scale, 10, 20);
+  const knotGeo = new THREE.SphereGeometry(0.0075 * scale, 12, 10);
+  disposables.push(loopGeo, knotGeo);
+
+  for (const s of [-1, 1] as const) {
+    const loop = new THREE.Mesh(loopGeo, satinMat);
+    loop.position.set(s * 0.015 * scale, 0.004 * scale, 0);
+    loop.scale.set(1.25, 0.72, 0.55);
+    loop.rotation.z = s * 0.22;
+    loop.rotation.y = s * -0.25;
+    bowGroup.add(loop);
+
+    // Flowing satin ribbon tail
+    const tailGeo = buildSculptedHairRibbon(
+      [
+        new THREE.Vector3(s * 0.004 * scale, -0.002 * scale, 0),
+        new THREE.Vector3(s * 0.014 * scale, -0.022 * scale, 0.003 * scale),
+        new THREE.Vector3(s * 0.022 * scale, -0.048 * scale, -0.002 * scale),
+      ],
+      {
+        baseWidth: 0.012 * scale,
+        tipWidth: 0.006 * scale,
+        archHeight: 0.0018 * scale,
+        lengthSegments: 10,
+        widthSegments: 2,
+        normalHint: new THREE.Vector3(0, 0, 1),
+      }
+    );
+    disposables.push(tailGeo);
+    bowGroup.add(new THREE.Mesh(tailGeo, satinMat));
+  }
+
+  const knot = new THREE.Mesh(knotGeo, knotMat);
+  knot.scale.set(1.1, 0.85, 0.75);
+  bowGroup.add(knot);
+  return bowGroup;
+}
+
+/**
+ * Generates an iris-only recolored eye texture on an offscreen canvas with luminous multi-stop
+ * anime gradient, warm inner glow crescent, and crisp dual catchlights.
  */
 function getRecoloredEyeTexture(sourceMap: THREE.Texture, eyeHex: string, isFemale = true): THREE.Texture {
-  const key = `eye:${eyeHex}:${isFemale ? 'f' : 'm'}:anime_v1`;
+  const key = `eye:${eyeHex}:${isFemale ? 'f' : 'm'}:anime_v2`;
   const cached = dynamicTextureCache.get(key);
   if (cached) return cached;
 
@@ -207,8 +461,8 @@ function getRecoloredEyeTexture(sourceMap: THREE.Texture, eyeHex: string, isFema
   const imgData = ctx.getImageData(0, 0, w, h);
   const d = imgData.data;
   const target = new THREE.Color(eyeHex);
-  const lighter = target.clone().lerp(new THREE.Color('#FFFFFF'), 0.38);
-  const darker = target.clone().multiplyScalar(0.5);
+  const lighter = target.clone().lerp(new THREE.Color('#FFFBEB'), 0.48);
+  const darker = target.clone().multiplyScalar(0.42);
 
   let minX = w;
   let maxX = 0;
@@ -229,7 +483,7 @@ function getRecoloredEyeTexture(sourceMap: THREE.Texture, eyeHex: string, isFema
       if (py > maxY) maxY = py;
       if (Math.abs(px - w * 0.5) <= 2) midColHits++;
 
-      const shade = THREE.MathUtils.clamp((0.299 * r + 0.587 * g + 0.114 * b) / 108, 0.44, 1.55);
+      const shade = THREE.MathUtils.clamp((0.299 * r + 0.587 * g + 0.114 * b) / 102, 0.52, 1.52);
       const isLowerHalf = py > h * 0.5;
       const irisTone = isLowerHalf ? lighter : target;
       d[i] = Math.min(255, Math.round(irisTone.r * 255 * shade));
@@ -242,23 +496,39 @@ function getRecoloredEyeTexture(sourceMap: THREE.Texture, eyeHex: string, isFema
   if (maxX > minX && maxY > minY) {
     const drawAnimeIrisAccents = (cx: number, cy: number, radius: number) => {
       ctx.save();
-      // Defined anime limbal ring around iris edge for depth
-      ctx.strokeStyle = `rgba(${Math.round(darker.r * 255)}, ${Math.round(darker.g * 255)}, ${Math.round(darker.b * 255)}, 0.62)`;
-      ctx.lineWidth = Math.max(1.5, radius * 0.15);
+      // Upper subtle lid depth gradient for expressive softness
+      const lidGrad = ctx.createLinearGradient(cx, cy - radius, cx, cy + radius);
+      lidGrad.addColorStop(0, `rgba(${Math.round(darker.r * 255)}, ${Math.round(darker.g * 255)}, ${Math.round(darker.b * 255)}, 0.45)`);
+      lidGrad.addColorStop(0.55, 'rgba(255, 255, 255, 0)');
+      lidGrad.addColorStop(1, `rgba(${Math.round(lighter.r * 255)}, ${Math.round(lighter.g * 255)}, ${Math.round(lighter.b * 255)}, 0.42)`);
+      ctx.fillStyle = lidGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius * 0.9, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Defined anime limbal ring around iris edge
+      ctx.strokeStyle = `rgba(${Math.round(darker.r * 255)}, ${Math.round(darker.g * 255)}, ${Math.round(darker.b * 255)}, 0.58)`;
+      ctx.lineWidth = Math.max(1.5, radius * 0.13);
       ctx.beginPath();
       ctx.arc(cx, cy, radius * 0.92, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Primary upper anime specular catchlight
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+      // Primary upper-left glossy anime catchlight
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.98)';
       ctx.beginPath();
-      ctx.arc(cx - radius * 0.3, cy - radius * 0.3, Math.max(2.4, radius * (isFemale ? 0.25 : 0.21)), 0, Math.PI * 2);
+      ctx.arc(cx - radius * 0.28, cy - radius * 0.28, Math.max(2.6, radius * (isFemale ? 0.28 : 0.23)), 0, Math.PI * 2);
       ctx.fill();
 
-      // Secondary lower light reflection
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      // Secondary lower-right luminous sparkle
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
       ctx.beginPath();
-      ctx.arc(cx + radius * 0.26, cy + radius * 0.26, Math.max(1.4, radius * 0.13), 0, Math.PI * 2);
+      ctx.arc(cx + radius * 0.28, cy + radius * 0.26, Math.max(1.6, radius * 0.14), 0, Math.PI * 2);
+      ctx.fill();
+
+      // Delicate micro-glint
+      ctx.fillStyle = 'rgba(255, 251, 235, 0.72)';
+      ctx.beginPath();
+      ctx.arc(cx + radius * 0.26, cy - radius * 0.22, Math.max(1.1, radius * 0.08), 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     };
@@ -285,7 +555,8 @@ function getRecoloredEyeTexture(sourceMap: THREE.Texture, eyeHex: string, isFema
 
 /**
  * Recolors fabric/tunic areas on the Quaternius Peasant / Ranger BaseColor texture
- * while keeping leather straps, belts, skin/gloves, and steel buckles intact!
+ * while keeping leather straps, belts, skin/gloves, and steel buckles intact,
+ * with softened satin fabric tonal polish.
  */
 function getRecoloredOutfitTexture(
   sourceMap: THREE.Texture,
@@ -296,7 +567,7 @@ function getRecoloredOutfitTexture(
     mode: 'ranger' | 'peasant';
   }
 ): THREE.Texture {
-  const fullKey = `${cacheKey}:${palette.fabricHex}:${palette.trimHex || ''}`;
+  const fullKey = `${cacheKey}:v2:${palette.fabricHex}:${palette.trimHex || ''}`;
   const cached = dynamicTextureCache.get(fullKey);
   if (cached) return cached;
 
@@ -329,23 +600,23 @@ function getRecoloredOutfitTexture(
     if (palette.mode === 'ranger') {
       // Shift green fabric tunic & trousers (g noticeably higher than r & b)
       if (g > r + 10 && g > b + 8) {
-        const lum = THREE.MathUtils.clamp((0.299 * r + 0.587 * g + 0.114 * b) / 145, 0.35, 1.35);
+        const lum = THREE.MathUtils.clamp((0.299 * r + 0.587 * g + 0.114 * b) / 138, 0.42, 1.32);
         d[i] = Math.min(255, Math.round(fab.r * 255 * lum));
         d[i + 1] = Math.min(255, Math.round(fab.g * 255 * lum));
         d[i + 2] = Math.min(255, Math.round(fab.b * 255 * lum));
       }
     } else {
-      // Peasant base: bright ivory/cream shirt + warm ochre tunic -> tint fabric cleanly, keep dark brown leather & silver
+      // Peasant base: bright ivory/cream shirt + warm ochre tunic -> clean tailored fabric shading
       const lumVal = 0.299 * r + 0.587 * g + 0.114 * b;
       const isWarmCloth = r >= g - 4 && g >= b && lumVal > 110 && sat > 0.12 && sat < 0.72;
       const isCreamSleeve = lumVal > 175 && sat < 0.35;
       if (isCreamSleeve) {
-        const lum = THREE.MathUtils.clamp(lumVal / 215, 0.55, 1.15);
+        const lum = THREE.MathUtils.clamp(lumVal / 210, 0.62, 1.15);
         d[i] = Math.min(255, Math.round(trim.r * 255 * lum));
         d[i + 1] = Math.min(255, Math.round(trim.g * 255 * lum));
         d[i + 2] = Math.min(255, Math.round(trim.b * 255 * lum));
       } else if (isWarmCloth) {
-        const lum = THREE.MathUtils.clamp(lumVal / 155, 0.4, 1.25);
+        const lum = THREE.MathUtils.clamp(lumVal / 148, 0.46, 1.25);
         d[i] = Math.min(255, Math.round(fab.r * 255 * lum));
         d[i + 1] = Math.min(255, Math.round(fab.g * 255 * lum));
         d[i + 2] = Math.min(255, Math.round(fab.b * 255 * lum));
@@ -1292,23 +1563,29 @@ export async function loadRiggedHero(
         eyebrowMesh = sm;
         const origMat = sm.material as THREE.MeshStandardMaterial;
         const browMat = origMat.clone();
-        browMat.color.copy(liftDarkHairTint(appearance.hairColor));
-        browMat.roughness = 0.42;
+        // Soften brow shade slightly with warm skin harmony so brows never look harsh or angry
+        const softBrow = liftDarkHairTint(appearance.hairColor).lerp(new THREE.Color('#8C5E45'), 0.22);
+        browMat.color.copy(softBrow);
+        browMat.roughness = 0.56;
         sm.material = browMat;
         disposables.push(browMat);
       } else if (/Superhero/i.test(sm.name)) {
         const maskedGeom = maskBodyMeshToHeadAndNeck(sm);
         sm.geometry = maskedGeom;
         const origMat = sm.material as THREE.MeshStandardMaterial;
+        const skinTint = computeCalibratedSkinMultiplier(appearance.skinTone);
         const skinMat = new THREE.MeshPhysicalMaterial({
           map: origMat.map,
           normalMap: origMat.normalMap,
-          color: computeCalibratedSkinMultiplier(appearance.skinTone),
-          roughness: isFemale ? 0.48 : 0.54,
+          color: skinTint,
+          roughness: isFemale ? 0.52 : 0.58,
           metalness: 0.0,
-          sheen: isFemale ? 0.36 : 0.22,
-          sheenRoughness: 0.62,
-          sheenColor: new THREE.Color('#FFD2C7'),
+          sheen: isFemale ? 0.44 : 0.26,
+          sheenRoughness: 0.58,
+          sheenColor: new THREE.Color('#FFE4D6'),
+          // Subtle warm subsurface lift eliminates harsh dark cavities under brow and jawline
+          emissive: new THREE.Color(appearance.skinTone),
+          emissiveIntensity: 0.045,
           clearcoat: 0.0,
         });
         sm.material = skinMat;
@@ -1323,95 +1600,102 @@ export async function loadRiggedHero(
   const faceItem = resolveCatalogItem(catalog, appearance.faceId, 'face');
   const baseHeadScale = new THREE.Vector3(1, 1, 1);
   if (appearance.faceShape === 'zarif') baseHeadScale.set(0.96, 1.02, 0.96);
-  else if (appearance.faceShape === 'keskin') baseHeadScale.set(1.04, 0.98, 1.02);
-  else if (appearance.faceShape === 'bilge') baseHeadScale.set(1.01, 1.03, 1.01);
+  else if (appearance.faceShape === 'keskin') baseHeadScale.set(1.03, 0.99, 1.01);
+  else if (appearance.faceShape === 'bilge') baseHeadScale.set(1.01, 1.02, 1.01);
   if (headBone) {
     headBone.scale.copy(baseHeadScale);
   }
   if (eyebrowMesh && (faceItem?.visualVariant === 'strategist' || faceItem?.visualVariant === 'fierce')) {
-    (eyebrowMesh as THREE.SkinnedMesh).position.y -= 0.0025;
+    (eyebrowMesh as THREE.SkinnedMesh).position.y -= 0.0012;
   }
 
-  // Stylized anime-inspired facial sculpting: crisp eyelash arcs, soft matte blush, natural balanced lips, and markings
+  // Soft, expressive anime-academy facial features: tapered upper lash ribbons, luminous rose blush, gentle smile
   const faceVariant = faceItem?.visualVariant || 'serene';
   if (headBone) {
     const faceGroup = new THREE.Group();
     const halfSpan = Math.max(0.028, eyeWidth * 0.42);
 
-    // 1. Clean stylized anime upper eyelash curve
+    // 1. Delicate tapered upper eyelash ribbons (soft espresso-charcoal instead of harsh black tubes)
     const lashMat = new THREE.MeshStandardMaterial({
-      color: '#111827',
-      roughness: 0.35,
-      metalness: 0.08,
+      color: isFemale ? '#2B1E1A' : '#1E293B',
+      roughness: 0.42,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
     });
     disposables.push(lashMat);
 
     for (const side of [-1, 1] as const) {
       const cx = side * halfSpan;
-      const archCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(cx - side * 0.013, 0.004, 0.001),
-        new THREE.Vector3(cx, 0.011, 0.006),
-        new THREE.Vector3(cx + side * 0.014, 0.006, 0.002),
-      ]);
-      const archGeo = new THREE.TubeGeometry(archCurve, 10, isFemale ? 0.0019 : 0.0013, 6, false);
-      disposables.push(archGeo);
-      faceGroup.add(new THREE.Mesh(archGeo, lashMat));
+      const lashGeo = buildSculptedHairRibbon(
+        [
+          new THREE.Vector3(cx - side * 0.0125, 0.0045, 0.001),
+          new THREE.Vector3(cx, 0.0112, 0.0048),
+          new THREE.Vector3(cx + side * 0.0145, isFemale ? 0.0072 : 0.0055, 0.0015),
+        ],
+        {
+          baseWidth: isFemale ? 0.0032 : 0.002,
+          tipWidth: 0.0008,
+          archHeight: 0.0005,
+          lengthSegments: 10,
+          widthSegments: 2,
+          normalHint: new THREE.Vector3(0, 0.25, 1),
+        }
+      );
+      disposables.push(lashGeo);
+      faceGroup.add(new THREE.Mesh(lashGeo, lashMat));
     }
 
-    // 2. Subtle warm cheek blush planes
+    // 2. Soft luminous rose-peach cheek blush planes
     const blushTex = getSoftBlushTexture(isFemale ? '#FB7185' : '#F48470');
     if (blushTex) {
       const blushMat = new THREE.MeshBasicMaterial({
         map: blushTex,
         transparent: true,
-        opacity: isFemale ? 0.26 : 0.14,
+        opacity: isFemale ? 0.36 : 0.16,
         depthWrite: false,
       });
-      const blushGeo = new THREE.PlaneGeometry(0.03, 0.018);
+      const blushGeo = new THREE.PlaneGeometry(0.036, 0.021);
       disposables.push(blushMat, blushGeo);
-      for (const sx of [-halfSpan * 1.15, halfSpan * 1.15]) {
+      for (const sx of [-halfSpan * 1.12, halfSpan * 1.12]) {
         const blush = new THREE.Mesh(blushGeo, blushMat);
-        blush.position.set(sx, -0.022, 0.004);
-        blush.rotation.y = sx > 0 ? 0.36 : -0.36;
+        blush.position.set(sx, -0.021, 0.002);
+        blush.rotation.y = sx > 0 ? 0.34 : -0.34;
         faceGroup.add(blush);
       }
     }
 
-    // 3. Natural satin anime-inspired lips (no heavy plastic gloss)
-    const isSmiling = faceVariant === 'smile' || faceVariant === 'celestial-glint';
-    const lipBaseColor = isFemale ? '#D67C89' : '#B97A6E';
+    // 3. Soft contoured anime smile ribbon (flush against mouth — no thick protruding tube)
+    const isSmiling = faceVariant === 'smile' || faceVariant === 'celestial-glint' || faceVariant === 'serene';
+    const lipBaseColor = isFemale ? '#DF7E8B' : '#BF8274';
     const lipMat = new THREE.MeshPhysicalMaterial({
       color: lipBaseColor,
-      roughness: isFemale ? 0.38 : 0.48,
+      roughness: isFemale ? 0.36 : 0.5,
       metalness: 0.0,
-      clearcoat: isFemale ? 0.18 : 0.05,
-      clearcoatRoughness: 0.32,
+      sheen: 0.45,
+      sheenColor: new THREE.Color('#FFF1F2'),
+      clearcoat: isFemale ? 0.22 : 0.04,
+      clearcoatRoughness: 0.34,
+      side: THREE.DoubleSide,
     });
-    const lipCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.013, isSmiling ? -0.049 : -0.052, 0.003),
-      new THREE.Vector3(-0.005, -0.052, 0.007),
-      new THREE.Vector3(0, -0.053, 0.008),
-      new THREE.Vector3(0.005, -0.052, 0.007),
-      new THREE.Vector3(0.013, isSmiling ? -0.049 : -0.052, 0.003),
-    ]);
-    const lipGeo = new THREE.TubeGeometry(lipCurve, 12, isFemale ? 0.0034 : 0.0026, 7, false);
-    disposables.push(lipMat, lipGeo);
-    const lowerLip = new THREE.Mesh(lipGeo, lipMat);
-    faceGroup.add(lowerLip);
-
-    if (isFemale) {
-      // Subtle upper Cupid's-bow fullness
-      const upperCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.012, -0.048, 0.004),
-        new THREE.Vector3(-0.004, -0.045, 0.008),
-        new THREE.Vector3(0, -0.047, 0.008),
-        new THREE.Vector3(0.004, -0.045, 0.008),
-        new THREE.Vector3(0.012, -0.048, 0.004),
-      ]);
-      const upperGeo = new THREE.TubeGeometry(upperCurve, 12, 0.0025, 6, false);
-      disposables.push(upperGeo);
-      faceGroup.add(new THREE.Mesh(upperGeo, lipMat));
-    }
+    const smileGeo = buildSculptedHairRibbon(
+      [
+        new THREE.Vector3(-0.0115, isSmiling ? -0.0492 : -0.0512, 0.0018),
+        new THREE.Vector3(-0.0045, -0.0518, 0.0048),
+        new THREE.Vector3(0, -0.0524, 0.0054),
+        new THREE.Vector3(0.0045, -0.0518, 0.0048),
+        new THREE.Vector3(0.0115, isSmiling ? -0.0492 : -0.0512, 0.0018),
+      ],
+      {
+        baseWidth: isFemale ? 0.0046 : 0.0032,
+        tipWidth: 0.001,
+        archHeight: 0.001,
+        lengthSegments: 12,
+        widthSegments: 3,
+        normalHint: new THREE.Vector3(0, 0, 1),
+      }
+    );
+    disposables.push(lipMat, smileGeo);
+    faceGroup.add(new THREE.Mesh(smileGeo, lipMat));
 
     // 4. Optional face cosmetic markings (freckles, arcane rune, frost glint, celestial stars)
     if (faceVariant !== 'serene' && faceVariant !== 'smile' && faceVariant !== 'strategist') {
@@ -1421,33 +1705,33 @@ export async function loadRiggedHero(
         emissiveIntensity: faceVariant === 'freckles' ? 0 : 0.62,
         roughness: 0.3,
       });
-      const dotGeo = new THREE.OctahedronGeometry(0.006, 0);
+      const dotGeo = new THREE.OctahedronGeometry(0.0055, 0);
       disposables.push(markMat, dotGeo);
 
       if (faceVariant === 'freckles') {
         for (const sx of [-0.032, -0.024, 0.024, 0.032]) {
           const dot = new THREE.Mesh(dotGeo, markMat);
-          dot.scale.set(0.45, 0.45, 0.35);
-          dot.position.set(sx, -0.018, 0.006);
+          dot.scale.set(0.42, 0.42, 0.3);
+          dot.position.set(sx, -0.018, 0.005);
           faceGroup.add(dot);
         }
       } else if (faceVariant === 'arcane-rune' || faceVariant === 'fierce') {
-        const barGeo = new THREE.BoxGeometry(0.022, 0.006, 0.004);
+        const barGeo = new THREE.BoxGeometry(0.02, 0.005, 0.003);
         disposables.push(barGeo);
         const stripe = new THREE.Mesh(barGeo, markMat);
-        stripe.position.set(-0.034, -0.018, 0.007);
+        stripe.position.set(-0.034, -0.018, 0.006);
         stripe.rotation.z = faceVariant === 'arcane-rune' ? 0.55 : -0.25;
         faceGroup.add(stripe);
       } else if (faceVariant === 'frost-glint' || faceVariant === 'celestial-glint') {
         const browGem = new THREE.Mesh(dotGeo, markMat);
-        browGem.scale.set(0.9, 1.3, 0.45);
-        browGem.position.set(0, 0.038, 0.012);
+        browGem.scale.set(0.85, 1.25, 0.42);
+        browGem.position.set(0, 0.038, 0.01);
         faceGroup.add(browGem);
         if (faceVariant === 'celestial-glint') {
           for (const sx of [-0.038, 0.038]) {
             const glint = new THREE.Mesh(dotGeo, markMat);
-            glint.scale.set(0.7, 0.7, 0.4);
-            glint.position.set(sx, -0.008, 0.008);
+            glint.scale.set(0.68, 0.68, 0.38);
+            glint.position.set(sx, -0.008, 0.007);
             faceGroup.add(glint);
           }
         }
@@ -1456,7 +1740,7 @@ export async function loadRiggedHero(
 
     attachWorldObjectToBone(
       headBone,
-      new THREE.Vector3(eyeCenter.x, eyeCenter.y, eyeCenter.z + 0.012),
+      new THREE.Vector3(eyeCenter.x, eyeCenter.y, eyeCenter.z + 0.011),
       faceGroup
     );
   }
@@ -1522,20 +1806,32 @@ export async function loadRiggedHero(
   };
   const targetHairNodeName = hairNodeMap[hairVariant] || (isFemale ? 'Hair_Long' : 'Hair_SimpleParted');
   const hairTint = liftDarkHairTint(appearance.hairColor);
-  const hairSheenTint = hairTint.clone().lerp(new THREE.Color('#FFFFFF'), 0.42);
+  const hairSheenTint = hairTint.clone().lerp(new THREE.Color('#FFFBEB'), 0.48);
+  const hairStrandTex = getStylizedHairTexture(appearance.hairColor);
   const useHoodHair =
     hairVariant === 'girl-raven-hood' || hairVariant === 'boy-hood' || hairVariant === 'season-hood';
 
   const silkyHairMat = new THREE.MeshPhysicalMaterial({
-    color: hairTint,
-    roughness: hairVariant === 'afro-curls' || hairVariant === 'short-curly' ? 0.58 : 0.36,
-    metalness: 0.06,
-    sheen: 0.65,
-    sheenRoughness: 0.38,
+    map: hairStrandTex,
+    color: hairStrandTex ? new THREE.Color('#FFFFFF') : hairTint,
+    roughness: hairVariant === 'afro-curls' || hairVariant === 'short-curly' ? 0.52 : 0.34,
+    metalness: 0.04,
+    sheen: 0.78,
+    sheenRoughness: 0.34,
     sheenColor: hairSheenTint,
-    clearcoat: hairVariant === 'straight-sleek' ? 0.22 : 0.1,
-    clearcoatRoughness: 0.34,
+    clearcoat: hairVariant === 'straight-sleek' ? 0.24 : 0.12,
+    clearcoatRoughness: 0.32,
+    side: THREE.DoubleSide,
   });
+  if (
+    hairVariant === 'girl-phoenix' ||
+    hairVariant === 'boy-starlight' ||
+    hairVariant === 'girl-frost' ||
+    hairVariant === 'girl-fairy-waves'
+  ) {
+    silkyHairMat.emissive = new THREE.Color(hairItem?.accentColor || '#FDE68A');
+    silkyHairMat.emissiveIntensity = 0.09;
+  }
   disposables.push(silkyHairMat);
 
   hairsG.scene.traverse((obj) => {
@@ -1545,13 +1841,13 @@ export async function loadRiggedHero(
       const mat = new THREE.MeshPhysicalMaterial({
         map: orig.map,
         color: hairTint,
-        roughness: hairVariant === 'afro-curls' || hairVariant === 'short-curly' ? 0.56 : 0.36,
-        metalness: 0.08,
-        sheen: 0.68,
-        sheenRoughness: 0.38,
+        roughness: hairVariant === 'afro-curls' || hairVariant === 'short-curly' ? 0.52 : 0.34,
+        metalness: 0.05,
+        sheen: 0.78,
+        sheenRoughness: 0.34,
         sheenColor: hairSheenTint,
-        clearcoat: hairVariant === 'straight-sleek' ? 0.2 : 0.1,
-        clearcoatRoughness: 0.34,
+        clearcoat: hairVariant === 'straight-sleek' ? 0.22 : 0.12,
+        clearcoatRoughness: 0.32,
       });
       if (
         hairVariant === 'girl-phoenix' ||
@@ -1559,20 +1855,20 @@ export async function loadRiggedHero(
         hairVariant === 'girl-frost' ||
         hairVariant === 'girl-fairy-waves'
       ) {
-        mat.emissive = new THREE.Color(hairItem?.accentColor || '#38BDF8');
-        mat.emissiveIntensity = 0.14;
+        mat.emissive = new THREE.Color(hairItem?.accentColor || '#FDE68A');
+        mat.emissiveIntensity = 0.1;
       }
       disposables.push(mat);
       const attachedHair = bindExternalSkinnedMesh(sm, mat);
       if (hairVariant === 'boy-spiky' || hairVariant === 'boy-mane' || hairVariant === 'messy-academy') {
-        attachedHair.scale.set(1.03, 1.06, 1.03);
+        attachedHair.scale.set(1.02, 1.05, 1.02);
       } else if (hairVariant === 'voluminous-curls') {
-        attachedHair.scale.set(1.06, 1.03, 1.06);
+        attachedHair.scale.set(1.05, 1.02, 1.05);
       }
     }
   });
 
-  // Distinct multi-strand & curl procedural geometry attached cleanly to Head bone for EVERY hair archetype
+  // Sculpted layered anime hair ribbons attached cleanly to Head bone (ZERO sausage tubes or blocky boxes!)
   if (headBone && !useHoodHair && hairVariant !== 'boy-fade') {
     const strandsGroup = new THREE.Group();
     const isGirlLong =
@@ -1592,233 +1888,394 @@ export async function loadRiggedHero(
       hairVariant === 'girl-jade-pins' ||
       hairVariant === 'girl-pastel-buns';
 
+    const addRibbon = (
+      pts: Array<[number, number, number]>,
+      cfg: Parameters<typeof buildSculptedHairRibbon>[1]
+    ) => {
+      const geo = buildSculptedHairRibbon(
+        pts.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
+        cfg
+      );
+      disposables.push(geo);
+      strandsGroup.add(new THREE.Mesh(geo, silkyHairMat));
+    };
+
     if (hairVariant === 'short-curly' || hairVariant === 'afro-curls') {
       const isAfro = hairVariant === 'afro-curls';
-      const curlSphereGeo = new THREE.SphereGeometry(isAfro ? 0.036 : 0.025, 10, 8);
+      const curlSphereGeo = new THREE.SphereGeometry(isAfro ? 0.031 : 0.022, 12, 10);
       disposables.push(curlSphereGeo);
       const rings = isAfro
         ? [
-            { y: 0.055, r: 0.088, count: 10 },
-            { y: 0.02, r: 0.118, count: 13 },
-            { y: -0.025, r: 0.122, count: 14 },
-            { y: -0.068, r: 0.105, count: 11 },
+            { y: 0.056, r: 0.084, count: 11 },
+            { y: 0.022, r: 0.112, count: 14 },
+            { y: -0.022, r: 0.114, count: 14 },
+            { y: -0.062, r: 0.098, count: 11 },
           ]
         : [
-            { y: 0.052, r: 0.072, count: 8 },
-            { y: 0.024, r: 0.095, count: 10 },
-            { y: -0.015, r: 0.094, count: 9 },
+            { y: 0.05, r: 0.07, count: 9 },
+            { y: 0.022, r: 0.09, count: 11 },
+            { y: -0.015, r: 0.088, count: 10 },
           ];
       for (const ring of rings) {
         for (let i = 0; i < ring.count; i++) {
           const ang = (i / ring.count) * Math.PI * 2 + ring.y * 5;
           const z = Math.cos(ang) * ring.r;
-          // Leave face open cleanly on the front below forehead
-          if (z > 0.065 && ring.y < 0.035) continue;
+          if (z > 0.062 && ring.y < 0.032) continue;
           const coil = new THREE.Mesh(curlSphereGeo, silkyHairMat);
           coil.position.set(
             Math.sin(ang) * ring.r,
-            ring.y + (i % 2 === 0 ? 0.006 : -0.005),
+            ring.y + (i % 2 === 0 ? 0.005 : -0.004),
             z - 0.022
           );
-          coil.scale.set(1.06, 0.96, 1.06);
+          coil.scale.set(1.08, 0.92, 1.08);
           strandsGroup.add(coil);
         }
       }
-      // Subtle top crown puff
       const crownCoil = new THREE.Mesh(curlSphereGeo, silkyHairMat);
-      crownCoil.position.set(0, isAfro ? 0.082 : 0.068, -0.02);
-      crownCoil.scale.set(isAfro ? 2.1 : 1.5, isAfro ? 1.35 : 1.0, isAfro ? 2.0 : 1.4);
+      crownCoil.position.set(0, isAfro ? 0.08 : 0.066, -0.02);
+      crownCoil.scale.set(isAfro ? 2.1 : 1.5, isAfro ? 1.25 : 0.95, isAfro ? 2.0 : 1.4);
       strandsGroup.add(crownCoil);
     } else if (hairVariant === 'ponytail') {
-      // Sleek front curtain lock + lifted tie + sweeping back ponytail
+      // Soft parted forehead curtain ribbons + layered cascading ponytail fan + satin bow tie
       for (const side of [-1, 1] as const) {
-        const frontLock = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(side * 0.01, 0.04, 0.036),
-          new THREE.Vector3(side * 0.058, 0.018, 0.024),
-          new THREE.Vector3(side * 0.082, -0.045, 0.005),
-        ]);
-        const fGeo = new THREE.TubeGeometry(frontLock, 12, 0.015, 7, false);
-        disposables.push(fGeo);
-        strandsGroup.add(new THREE.Mesh(fGeo, silkyHairMat));
+        addRibbon(
+          [
+            [side * 0.004, 0.044, 0.028],
+            [side * 0.042, 0.028, 0.034],
+            [side * 0.078, -0.022, 0.018],
+            [side * 0.086, -0.088, -0.004],
+          ],
+          { baseWidth: 0.036, tipWidth: 0.004, archHeight: 0.008, normalHint: new THREE.Vector3(side * 0.4, 0.2, 0.9) }
+        );
       }
-      const tieMat = new THREE.MeshStandardMaterial({
-        color: hairItem?.accentColor || '#EF4444',
-        roughness: 0.3,
-        metalness: 0.4,
-      });
-      const tieGeo = new THREE.TorusGeometry(0.026, 0.007, 8, 18);
-      const tailCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0, 0.035, -0.105),
-        new THREE.Vector3(0, 0.015, -0.18),
-        new THREE.Vector3(0, -0.11, -0.22),
-        new THREE.Vector3(0, -0.27, -0.185),
-      ]);
-      const tailGeo = new THREE.TubeGeometry(tailCurve, 18, 0.03, 10, false);
-      disposables.push(tieMat, tieGeo, tailGeo);
-      const tie = new THREE.Mesh(tieGeo, tieMat);
-      tie.position.set(0, 0.035, -0.11);
-      tie.rotation.x = Math.PI * 0.35;
-      strandsGroup.add(tie, new THREE.Mesh(tailGeo, silkyHairMat));
+      const bow = buildSatinRibbonBow(hairItem?.accentColor || '#F472B6', 1.15, disposables);
+      bow.position.set(0, 0.038, -0.114);
+      bow.rotation.y = Math.PI;
+      strandsGroup.add(bow);
+
+      // 3 overlapping tapered ponytail cascade ribbons
+      for (const spread of [-1, 0, 1] as const) {
+        addRibbon(
+          [
+            [spread * 0.008, 0.036, -0.11],
+            [spread * 0.028, 0.01, -0.168],
+            [spread * 0.042, -0.11, -0.195],
+            [spread * 0.032, -0.265, -0.162],
+          ],
+          {
+            baseWidth: spread === 0 ? 0.068 : 0.048,
+            tipWidth: 0.006,
+            archHeight: 0.014,
+            normalHint: new THREE.Vector3(spread * 0.35, 0.15, -1),
+          }
+        );
+      }
     } else if (hairVariant === 'straight-sleek' || hairVariant === 'shoulder-bob') {
       const isBob = hairVariant === 'shoulder-bob';
-      // Sleek straight anime hime bangs across brow + crisp cheek-framing locks
-      const bangGeo = new THREE.BoxGeometry(0.132, 0.034, 0.024);
-      disposables.push(bangGeo);
-      const bangs = new THREE.Mesh(bangGeo, silkyHairMat);
-      bangs.position.set(0, 0.025, 0.038);
-      strandsGroup.add(bangs);
+      // Layered curved anime hime bangs across forehead (5 feathered ribbon panels)
+      const bangOffsets = [-0.048, -0.024, 0, 0.024, 0.048];
+      bangOffsets.forEach((bx, idx) => {
+        const edge = Math.abs(bx) / 0.05;
+        addRibbon(
+          [
+            [bx * 0.65, 0.052, 0.024 - edge * 0.01],
+            [bx * 0.92, 0.03, 0.044 - edge * 0.012],
+            [bx * 1.06, 0.002 + (idx === 2 ? 0.004 : 0), 0.046 - edge * 0.014],
+          ],
+          {
+            baseWidth: 0.032,
+            tipWidth: 0.008,
+            archHeight: 0.006,
+            lengthSegments: 10,
+            normalHint: new THREE.Vector3(bx * 4, 0.2, 1),
+          }
+        );
+      });
 
+      // Sleek inward-curving cheek-framing side panels
       for (const side of [-1, 1] as const) {
-        const yEnd = isBob ? -0.135 : -0.285;
-        const tipX = isBob ? side * 0.068 : side * 0.092;
-        const lockCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(side * 0.066, 0.025, 0.02),
-          new THREE.Vector3(side * 0.094, -0.055, 0.014),
-          new THREE.Vector3(tipX, yEnd, isBob ? 0.018 : -0.01),
-        ]);
-        const lockGeo = new THREE.TubeGeometry(lockCurve, 14, 0.017, 8, false);
-        disposables.push(lockGeo);
-        strandsGroup.add(new THREE.Mesh(lockGeo, silkyHairMat));
+        addRibbon(
+          [
+            [side * 0.068, 0.034, 0.018],
+            [side * 0.094, -0.048, 0.016],
+            [side * (isBob ? 0.072 : 0.094), isBob ? -0.135 : -0.275, isBob ? 0.018 : -0.006],
+          ],
+          {
+            baseWidth: 0.046,
+            tipWidth: 0.008,
+            archHeight: 0.01,
+            normalHint: new THREE.Vector3(side * 0.9, 0.05, 0.4),
+          }
+        );
       }
       if (!isBob) {
-        const backVeilGeo = new THREE.BoxGeometry(0.19, 0.28, 0.042);
-        disposables.push(backVeilGeo);
-        const backVeil = new THREE.Mesh(backVeilGeo, silkyHairMat);
-        backVeil.position.set(0, -0.15, -0.108);
-        strandsGroup.add(backVeil);
+        // Smooth flowing back veil ribbons
+        for (const bx of [-0.052, 0, 0.052]) {
+          addRibbon(
+            [
+              [bx, 0.02, -0.092],
+              [bx * 1.15, -0.12, -0.118],
+              [bx * 1.25, -0.28, -0.108],
+            ],
+            {
+              baseWidth: 0.072,
+              tipWidth: 0.018,
+              archHeight: 0.012,
+              normalHint: new THREE.Vector3(bx * 2, 0, -1),
+            }
+          );
+        }
       }
     } else if (hairVariant === 'messy-academy' || hairVariant === 'modern-layered') {
       const isLayered = hairVariant === 'modern-layered';
-      // Layered dynamic bangs & feathered tufts
-      const tuftGeo = new THREE.ConeGeometry(0.016, 0.068, 6);
-      disposables.push(tuftGeo);
-      for (const [tx, ty, tz, rz] of [
-        [-0.045, 0.034, 0.042, 0.28],
-        [-0.012, 0.026, 0.048, 0.08],
-        [0.022, 0.03, 0.046, -0.15],
-        [0.052, 0.032, 0.04, -0.34],
-      ] as Array<[number, number, number, number]>) {
-        const tuft = new THREE.Mesh(tuftGeo, silkyHairMat);
-        tuft.position.set(tx, ty, tz);
-        tuft.rotation.z = rz + Math.PI;
-        tuft.rotation.x = 0.25;
-        strandsGroup.add(tuft);
+      // Feathered anime layered fringe panels
+      const fringeSpecs: Array<[number, number, number]> = [
+        [-0.046, 0.002, 0.034],
+        [-0.018, -0.004, 0.044],
+        [0.014, -0.002, 0.045],
+        [0.044, 0.003, 0.036],
+      ];
+      for (const [fx, fyEnd, fz] of fringeSpecs) {
+        addRibbon(
+          [
+            [fx * 0.55, 0.054, 0.018],
+            [fx * 0.9, 0.03, fz],
+            [fx * 1.18, fyEnd, fz - 0.004],
+          ],
+          {
+            baseWidth: 0.03,
+            tipWidth: 0.003,
+            archHeight: 0.007,
+            lengthSegments: 10,
+            normalHint: new THREE.Vector3(fx * 5, 0.25, 1),
+          }
+        );
       }
       for (const side of [-1, 1] as const) {
-        const layerCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(side * 0.086, 0.01, -0.01),
-          new THREE.Vector3(side * 0.106, -0.065, 0.012),
-          new THREE.Vector3(side * (isLayered ? 0.084 : 0.098), isLayered ? -0.17 : -0.105, -0.008),
-        ]);
-        const lGeo = new THREE.TubeGeometry(layerCurve, 14, 0.016, 7, false);
-        disposables.push(lGeo);
-        strandsGroup.add(new THREE.Mesh(lGeo, silkyHairMat));
+        addRibbon(
+          [
+            [side * 0.078, 0.022, -0.004],
+            [side * 0.098, -0.052, 0.012],
+            [side * (isLayered ? 0.082 : 0.092), isLayered ? -0.165 : -0.102, -0.006],
+          ],
+          {
+            baseWidth: 0.038,
+            tipWidth: 0.004,
+            archHeight: 0.008,
+            normalHint: new THREE.Vector3(side, 0.05, 0.35),
+          }
+        );
       }
       if (isLayered) {
-        for (const bx of [-0.055, 0, 0.055]) {
-          const napeCurve = new THREE.CatmullRomCurve3([
-            new THREE.Vector3(bx, -0.03, -0.102),
-            new THREE.Vector3(bx * 1.15, -0.14, -0.118),
-            new THREE.Vector3(bx * 1.3, -0.22, -0.096),
-          ]);
-          const nGeo = new THREE.TubeGeometry(napeCurve, 12, 0.02, 7, false);
-          disposables.push(nGeo);
-          strandsGroup.add(new THREE.Mesh(nGeo, silkyHairMat));
+        for (const bx of [-0.048, 0, 0.048]) {
+          addRibbon(
+            [
+              [bx, -0.02, -0.102],
+              [bx * 1.15, -0.125, -0.118],
+              [bx * 1.25, -0.21, -0.098],
+            ],
+            {
+              baseWidth: 0.052,
+              tipWidth: 0.008,
+              archHeight: 0.01,
+              normalHint: new THREE.Vector3(bx * 2, 0, -1),
+            }
+          );
         }
       }
     } else if (isFemale) {
-      // Soft side-swept curtain bangs framing both temples
+      // Soft anime parted curtain bangs framing forehead & temples smoothly
       for (const side of [-1, 1] as const) {
-        const bangCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(side * 0.008, 0.038, 0.036),
-          new THREE.Vector3(side * 0.056, 0.018, 0.028),
-          new THREE.Vector3(side * 0.088, -0.036, 0.012),
-          new THREE.Vector3(side * 0.084, -0.108, -0.012),
-        ]);
-        const bangGeo = new THREE.TubeGeometry(bangCurve, 14, 0.016, 8, false);
-        disposables.push(bangGeo);
-        strandsGroup.add(new THREE.Mesh(bangGeo, silkyHairMat));
+        // Inner soft forehead sweep
+        addRibbon(
+          [
+            [side * 0.004, 0.048, 0.026],
+            [side * 0.034, 0.032, 0.041],
+            [side * 0.068, -0.008, 0.03],
+            [side * 0.082, -0.078, 0.008],
+          ],
+          {
+            baseWidth: 0.038,
+            tipWidth: 0.004,
+            archHeight: 0.0085,
+            normalHint: new THREE.Vector3(side * 0.45, 0.25, 0.9),
+          }
+        );
+        // Delicate wispy inner-temple lock
+        addRibbon(
+          [
+            [side * 0.018, 0.045, 0.03],
+            [side * 0.052, 0.018, 0.036],
+            [side * 0.074, -0.042, 0.022],
+            [side * 0.072, -0.102, 0.01],
+          ],
+          {
+            baseWidth: 0.024,
+            tipWidth: 0.0025,
+            archHeight: 0.0055,
+            normalHint: new THREE.Vector3(side * 0.55, 0.15, 0.85),
+          }
+        );
       }
 
       if (isGirlLong) {
-        const isCurlDense =
+        const isFlowing =
+          hairVariant === 'long-flowing' ||
+          hairVariant === 'long-curly' ||
           hairVariant === 'girl-princess-curls' ||
           hairVariant === 'girl-fairy-waves' ||
+          hairVariant === 'girl-ribbon';
+        const isVoluminous =
+          hairVariant === 'voluminous-curls' ||
           hairVariant === 'long-curly' ||
-          hairVariant === 'voluminous-curls';
-        const isFlowing = hairVariant === 'long-flowing' || hairVariant === 'long-curly';
-        const curlCount = isCurlDense ? 2 : 1;
+          hairVariant === 'girl-princess-curls' ||
+          hairVariant === 'girl-fairy-waves' ||
+          hairVariant === 'girl-ribbon';
+        const lenY = isFlowing ? -0.34 : -0.28;
+
+        // Smooth layered S-wave anime ribbons draping softly over shoulders (zero chunky cylinders!)
         for (const side of [-1, 1] as const) {
-          for (let cIdx = 0; cIdx < curlCount; cIdx++) {
-            const xOff = cIdx * 0.02;
-            const zOff = cIdx * -0.025;
-            const curlCurve = new THREE.CatmullRomCurve3([
-              new THREE.Vector3(side * (0.095 + xOff), -0.01, -0.02 + zOff),
-              new THREE.Vector3(side * (0.118 + xOff), -0.11, -0.005 + zOff),
-              new THREE.Vector3(side * (0.098 + xOff), -0.22, 0.024 + zOff),
-              new THREE.Vector3(side * (0.114 + xOff), isFlowing ? -0.36 : -0.30, 0.005 + zOff),
-            ]);
-            const curlGeo = new THREE.TubeGeometry(
-              curlCurve,
-              18,
-              hairVariant === 'voluminous-curls' ? 0.024 - cIdx * 0.004 : 0.019 - cIdx * 0.004,
-              8,
-              false
+          // Front shoulder wave panel
+          addRibbon(
+            [
+              [side * 0.082, 0.015, -0.004],
+              [side * 0.106, -0.088, 0.018],
+              [side * 0.092, -0.19, 0.034],
+              [side * 0.108, lenY, 0.016],
+            ],
+            {
+              baseWidth: isVoluminous ? 0.058 : 0.048,
+              tipWidth: 0.005,
+              archHeight: 0.013,
+              lengthSegments: 22,
+              normalHint: new THREE.Vector3(side * 0.72, 0.05, 0.68),
+              twistEnd: side * 0.32,
+            }
+          );
+
+          // Mid cascading volume wave
+          addRibbon(
+            [
+              [side * 0.094, 0.004, -0.036],
+              [side * 0.122, -0.102, -0.02],
+              [side * 0.108, -0.215, 0.004],
+              [side * 0.126, lenY - 0.02, -0.018],
+            ],
+            {
+              baseWidth: isVoluminous ? 0.064 : 0.052,
+              tipWidth: 0.006,
+              archHeight: 0.014,
+              lengthSegments: 22,
+              normalHint: new THREE.Vector3(side * 0.92, 0.04, 0.25),
+              twistEnd: side * -0.24,
+            }
+          );
+
+          if (isVoluminous) {
+            // Soft outer wave highlight ribbon for lush golden-wave fullness
+            addRibbon(
+              [
+                [side * 0.088, -0.012, -0.068],
+                [side * 0.132, -0.118, -0.058],
+                [side * 0.114, -0.228, -0.042],
+                [side * 0.136, lenY + 0.02, -0.056],
+              ],
+              {
+                baseWidth: 0.058,
+                tipWidth: 0.006,
+                archHeight: 0.013,
+                lengthSegments: 20,
+                normalHint: new THREE.Vector3(side * 0.85, 0, -0.45),
+              }
             );
-            disposables.push(curlGeo);
-            strandsGroup.add(new THREE.Mesh(curlGeo, silkyHairMat));
           }
         }
-        if (hairVariant === 'voluminous-curls' || hairVariant === 'long-curly') {
-          const ringletsGeo = new THREE.SphereGeometry(0.026, 10, 8);
-          disposables.push(ringletsGeo);
-          for (const side of [-1, 1] as const) {
-            for (let k = 0; k < 4; k++) {
-              const r = new THREE.Mesh(ringletsGeo, silkyHairMat);
-              r.position.set(side * (0.112 + (k % 2) * 0.016), -0.06 - k * 0.065, -0.032);
-              strandsGroup.add(r);
+
+        // Seamless sculpted back wave canopy bridging behind shoulders
+        for (const bx of [-0.064, 0, 0.064]) {
+          addRibbon(
+            [
+              [bx, 0.012, -0.098],
+              [bx * 1.25, -0.115, -0.126],
+              [bx * 1.15, -0.225, -0.114],
+              [bx * 1.32, lenY - 0.01, -0.122],
+            ],
+            {
+              baseWidth: 0.082,
+              tipWidth: 0.016,
+              archHeight: 0.014,
+              lengthSegments: 20,
+              normalHint: new THREE.Vector3(bx * 2.5, 0.05, -1),
             }
-          }
+          );
         }
       } else if (hairVariant === 'girl-braid') {
-        const beadGeo = new THREE.SphereGeometry(0.022, 10, 10);
-        const tieMat = new THREE.MeshStandardMaterial({
-          color: hairItem?.accentColor || '#F59E0B',
-          roughness: 0.25,
-          metalness: 0.72,
-        });
-        const tieGeo = new THREE.TorusGeometry(0.015, 0.004, 8, 14);
-        disposables.push(beadGeo, tieMat, tieGeo);
-        for (let i = 0; i < 6; i++) {
+        const beadGeo = new THREE.SphereGeometry(0.02, 12, 10);
+        disposables.push(beadGeo);
+        for (let i = 0; i < 7; i++) {
           const bead = new THREE.Mesh(beadGeo, silkyHairMat);
-          const s = 1 - i * 0.1;
-          bead.scale.set(s, s * 1.15, s * 0.9);
-          bead.position.set(0.098 + i * 0.004, -0.08 - i * 0.036, 0.018 + i * 0.003);
+          const s = 1 - i * 0.085;
+          bead.scale.set(s * 1.1, s * 1.2, s * 0.78);
+          bead.position.set(
+            0.094 + Math.sin(i * 0.6) * 0.005 + i * 0.003,
+            -0.072 - i * 0.032,
+            0.018 + i * 0.003
+          );
+          bead.rotation.z = i % 2 === 0 ? 0.28 : -0.28;
           strandsGroup.add(bead);
         }
-        const clasp = new THREE.Mesh(tieGeo, tieMat);
-        clasp.rotation.x = Math.PI / 2;
-        clasp.position.set(0.118, -0.28, 0.032);
-        strandsGroup.add(clasp);
+        const braidBow = buildSatinRibbonBow(hairItem?.accentColor || '#F59E0B', 0.82, disposables);
+        braidBow.position.set(0.114, -0.278, 0.038);
+        strandsGroup.add(braidBow);
       } else if (isGirlBuns) {
-        const bunGeo = new THREE.SphereGeometry(0.056, 14, 12);
-        disposables.push(bunGeo);
+        const bunGeo = new THREE.SphereGeometry(0.052, 18, 14);
+        const wrapGeo = new THREE.TorusGeometry(0.044, 0.007, 8, 22);
+        const wrapMat = new THREE.MeshPhysicalMaterial({
+          color: hairItem?.accentColor || '#F472B6',
+          roughness: 0.3,
+          sheen: 0.8,
+          sheenColor: new THREE.Color('#FFF1F2'),
+        });
+        disposables.push(bunGeo, wrapGeo, wrapMat);
         for (const side of [-1, 1] as const) {
           const bun = new THREE.Mesh(bunGeo, silkyHairMat);
-          bun.position.set(side * 0.085, 0.068, -0.058);
+          bun.position.set(side * 0.084, 0.064, -0.056);
+          bun.scale.set(1.02, 0.94, 0.96);
           strandsGroup.add(bun);
+          const wrap = new THREE.Mesh(wrapGeo, wrapMat);
+          wrap.position.set(side * 0.082, 0.06, -0.054);
+          wrap.rotation.y = side * 0.7;
+          strandsGroup.add(wrap);
         }
       }
     } else {
-      // Crisp sculpted male forehead quiff / swept hero lock
-      const lockCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.025, 0.044, 0.01),
-        new THREE.Vector3(0.015, 0.042, 0.045),
-        new THREE.Vector3(0.065, 0.016, 0.036),
-      ]);
-      const lockGeo = new THREE.TubeGeometry(lockCurve, 10, 0.015, 7, false);
-      disposables.push(lockGeo);
-      strandsGroup.add(new THREE.Mesh(lockGeo, silkyHairMat));
+      // Crisp sculpted male anime swept forehead fringe (3 tapered feather ribbons, zero chunky tubes)
+      const maleFringe: Array<Array<[number, number, number]>> = [
+        [
+          [-0.038, 0.052, 0.012],
+          [-0.012, 0.042, 0.042],
+          [0.022, 0.016, 0.042],
+        ],
+        [
+          [-0.006, 0.054, 0.016],
+          [0.024, 0.04, 0.044],
+          [0.058, 0.01, 0.034],
+        ],
+        [
+          [-0.056, 0.042, 0.01],
+          [-0.068, 0.012, 0.028],
+          [-0.062, -0.024, 0.022],
+        ],
+      ];
+      maleFringe.forEach((pts, idx) => {
+        addRibbon(pts, {
+          baseWidth: idx === 1 ? 0.036 : 0.028,
+          tipWidth: 0.003,
+          archHeight: 0.007,
+          lengthSegments: 12,
+          normalHint: new THREE.Vector3(idx === 2 ? -0.6 : 0.25, 0.3, 0.9),
+        });
+      });
     }
 
     attachWorldObjectToBone(
@@ -1850,7 +2307,7 @@ export async function loadRiggedHero(
     }
   }
 
-  // Distinct Head-bone hair ornaments for decorated hair variants
+  // Distinct Head-bone hair ornaments: sculpted satin ribbon bows, braided accents, filigree hairpins
   if (
     headBone &&
     !useHoodHair &&
@@ -1872,65 +2329,90 @@ export async function loadRiggedHero(
     ].includes(hairVariant)
   ) {
     const ornament = new THREE.Group();
-    const ornColor = hairItem?.accentColor || '#F59E0B';
+    const ornColor = hairItem?.accentColor || '#F472B6';
     const metalMat = new THREE.MeshStandardMaterial({
       color: ornColor,
       emissive: ornColor,
-      emissiveIntensity: 0.28,
-      roughness: 0.24,
-      metalness: 0.72,
+      emissiveIntensity: 0.18,
+      roughness: 0.26,
+      metalness: 0.68,
     });
-    const gemGeo = new THREE.OctahedronGeometry(0.013, 0);
-    disposables.push(metalMat, gemGeo);
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: '#F5C451',
+      roughness: 0.24,
+      metalness: 0.82,
+    });
+    const gemGeo = new THREE.OctahedronGeometry(0.011, 0);
+    disposables.push(metalMat, goldMat, gemGeo);
 
     if (hairVariant === 'boy-band' || hairVariant === 'boy-crown') {
-      const bandGeo = new THREE.TorusGeometry(0.098, 0.008, 8, 26);
+      const bandGeo = new THREE.TorusGeometry(0.098, 0.0075, 10, 28);
       bandGeo.rotateX(Math.PI / 2);
       disposables.push(bandGeo);
       const band = new THREE.Mesh(bandGeo, metalMat);
-      band.position.set(0, -0.025, -0.005);
+      band.position.set(0, -0.024, -0.005);
       ornament.add(band);
       if (hairVariant === 'boy-crown') {
-        const gem = new THREE.Mesh(gemGeo, metalMat);
+        const gem = new THREE.Mesh(gemGeo, goldMat);
         gem.position.set(0, -0.012, 0.09);
         ornament.add(gem);
       }
-    } else if (hairVariant === 'girl-ribbon' || hairVariant === 'girl-princess-curls') {
-      const bowGeo = new THREE.BoxGeometry(0.055, 0.022, 0.014);
-      disposables.push(bowGeo);
-      const bow = new THREE.Mesh(bowGeo, metalMat);
-      bow.position.set(0, -0.015, -0.085);
-      ornament.add(bow);
-      if (hairVariant === 'girl-princess-curls') {
-        const pearlGeo = new THREE.SphereGeometry(0.011, 10, 8);
-        disposables.push(pearlGeo);
-        const pearl = new THREE.Mesh(pearlGeo, metalMat);
-        pearl.position.set(0, 0.018, 0.055);
-        ornament.add(pearl);
+    } else if (
+      hairVariant === 'girl-ribbon' ||
+      hairVariant === 'girl-princess-curls' ||
+      hairVariant === 'girl-fairy-waves'
+    ) {
+      // Twin pastel/ruby satin ribbon bows framing both temples (matches anime-fantasy academy design)
+      const ribbonHex = hairVariant === 'girl-ribbon' ? '#F472B6' : ornColor;
+      for (const side of [-1, 1] as const) {
+        const sideBow = buildSatinRibbonBow(ribbonHex, 1.05, disposables);
+        sideBow.position.set(side * 0.098, -0.014, -0.004);
+        sideBow.rotation.y = side * 0.68;
+        sideBow.rotation.z = side * -0.15;
+        ornament.add(sideBow);
+      }
+      if (hairVariant === 'girl-princess-curls' || hairVariant === 'girl-fairy-waves') {
+        const pearlGeo = new THREE.SphereGeometry(0.0085, 12, 10);
+        const pearlMat = new THREE.MeshPhysicalMaterial({
+          color: '#FFFDF7',
+          roughness: 0.14,
+          metalness: 0.12,
+          clearcoat: 0.9,
+        });
+        disposables.push(pearlGeo, pearlMat);
+        for (const px of [-0.022, 0, 0.022]) {
+          const pearl = new THREE.Mesh(pearlGeo, pearlMat);
+          pearl.position.set(px, 0.02 - Math.abs(px) * 0.25, 0.048 - Math.abs(px) * 0.2);
+          ornament.add(pearl);
+        }
       }
     } else if (hairVariant === 'girl-phoenix') {
-      const featherGeo = new THREE.ConeGeometry(0.015, 0.075, 5);
+      const featherGeo = buildSculptedHairRibbon(
+        [
+          new THREE.Vector3(0.075, -0.005, -0.01),
+          new THREE.Vector3(0.098, 0.024, -0.018),
+          new THREE.Vector3(0.118, 0.056, -0.024),
+        ],
+        { baseWidth: 0.022, tipWidth: 0.003, archHeight: 0.004, normalHint: new THREE.Vector3(0.4, 0.2, 0.9) }
+      );
       disposables.push(featherGeo);
-      const feather = new THREE.Mesh(featherGeo, metalMat);
-      feather.position.set(0.082, 0.01, -0.015);
-      feather.rotation.z = -0.55;
-      ornament.add(feather);
+      ornament.add(new THREE.Mesh(featherGeo, metalMat));
     } else {
-      for (const sx of [-0.078, 0.078]) {
+      for (const sx of [-0.082, 0.082]) {
         const pin = new THREE.Mesh(gemGeo, metalMat);
-        pin.position.set(sx, 0, 0);
+        pin.position.set(sx, -0.004, 0.004);
         ornament.add(pin);
       }
-      if (hairVariant === 'boy-starlight' || hairVariant === 'girl-frost' || hairVariant === 'girl-fairy-waves') {
-        const centerPin = new THREE.Mesh(gemGeo, metalMat);
-        centerPin.scale.set(1.25, 1.35, 0.7);
+      if (hairVariant === 'boy-starlight' || hairVariant === 'girl-frost') {
+        const centerPin = new THREE.Mesh(gemGeo, goldMat);
+        centerPin.scale.set(1.2, 1.3, 0.65);
         centerPin.position.set(0, 0.022, 0.048);
         ornament.add(centerPin);
       }
     }
     attachWorldObjectToBone(
       headBone,
-      new THREE.Vector3(eyeCenter.x, browMaxY + 0.024, eyeCenter.z - 0.045),
+      new THREE.Vector3(eyeCenter.x, browMaxY + 0.024, eyeCenter.z - 0.042),
       ornament
     );
   }
@@ -2048,25 +2530,116 @@ export async function loadRiggedHero(
     });
   }
 
-  // Close the Female Peasant collar cleanly + tailored princess silhouette (flared layered skirt, sash bow, puff sleeves, pearl slippers)
-  if (spine03Bone && !useRangerBase) {
+  // Tailored Fantasy Academy Collar, Gold Trim, Capelet Mantle & Gemstone Brooch on spine_03
+  if (spine03Bone) {
     const collarPos = new THREE.Vector3();
     spine03Bone.getWorldPosition(collarPos);
-    const innerCollarGeo = new THREE.CylinderGeometry(0.068, 0.115, 0.11, 14);
-    const innerCollarMat = new THREE.MeshPhysicalMaterial({
-      color: trimHex,
-      roughness: 0.48,
-      metalness: 0.08,
-      sheen: 0.6,
-      sheenColor: new THREE.Color('#FFFFFF'),
+    const academyTrimGroup = new THREE.Group();
+
+    const ivoryClothMat = new THREE.MeshPhysicalMaterial({
+      color: '#FAF6EE',
+      roughness: 0.44,
+      metalness: 0.04,
+      sheen: 0.72,
+      sheenRoughness: 0.38,
+      sheenColor: new THREE.Color('#FFFBEB'),
+      side: THREE.DoubleSide,
     });
-    disposables.push(innerCollarGeo, innerCollarMat);
-    const innerCollar = new THREE.Mesh(innerCollarGeo, innerCollarMat);
-    innerCollar.scale.set(1.05, 1, 0.68);
+    const goldFiligreeMat = new THREE.MeshStandardMaterial({
+      color: '#E5B857',
+      roughness: 0.24,
+      metalness: 0.84,
+    });
+    const broochGemMat = new THREE.MeshPhysicalMaterial({
+      color: fabHex,
+      emissive: fabHex,
+      emissiveIntensity: 0.25,
+      roughness: 0.14,
+      metalness: 0.18,
+      clearcoat: 1.0,
+    });
+    disposables.push(ivoryClothMat, goldFiligreeMat, broochGemMat);
+
+    // 1. Clean closed standing collar with gold piping
+    const innerCollarGeo = new THREE.CylinderGeometry(0.068, 0.114, 0.105, 18);
+    const collarPipingGeo = new THREE.TorusGeometry(0.072, 0.005, 10, 26);
+    collarPipingGeo.rotateX(Math.PI / 2);
+    disposables.push(innerCollarGeo, collarPipingGeo);
+
+    if (!useRangerBase) {
+      const innerCollar = new THREE.Mesh(innerCollarGeo, ivoryClothMat);
+      innerCollar.scale.set(1.04, 1, 0.68);
+      academyTrimGroup.add(innerCollar);
+    }
+
+    const collarPiping = new THREE.Mesh(collarPipingGeo, goldFiligreeMat);
+    collarPiping.position.set(0, 0.046, 0.002);
+    collarPiping.scale.set(1.04, 1, 0.72);
+    academyTrimGroup.add(collarPiping);
+
+    // 2. Sculpted Academy Shoulder Capelet with gold hem piping (when no heavy armor pauldrons)
+    if (!armorItem || armorItem.visualVariant === 'none') {
+      const capeletPoints = [
+        new THREE.Vector2(0.088, 0.048),
+        new THREE.Vector2(0.148, 0.025),
+        new THREE.Vector2(0.195, -0.028),
+        new THREE.Vector2(0.214, -0.088),
+      ];
+      const capeletGeo = new THREE.LatheGeometry(capeletPoints, 28, Math.PI * 0.14, Math.PI * 1.72);
+      capeletGeo.rotateY(Math.PI);
+      const capeletHemGeo = new THREE.TorusGeometry(0.212, 0.0055, 8, 28, Math.PI * 1.72);
+      capeletHemGeo.rotateX(Math.PI / 2);
+      capeletHemGeo.rotateZ(Math.PI * 0.64);
+      disposables.push(capeletGeo, capeletHemGeo);
+
+      const capeletMat = new THREE.MeshPhysicalMaterial({
+        color: isFemale ? '#FAF5EC' : new THREE.Color(fabHex).lerp(new THREE.Color('#FAF5EC'), 0.25),
+        roughness: 0.42,
+        metalness: 0.05,
+        sheen: 0.78,
+        sheenColor: new THREE.Color(trimHex).lerp(new THREE.Color('#FFFFFF'), 0.55),
+        side: THREE.DoubleSide,
+      });
+      disposables.push(capeletMat);
+
+      const capelet = new THREE.Mesh(capeletGeo, capeletMat);
+      capelet.scale.set(1.04, 1.0, 0.74);
+      capelet.position.set(0, 0.008, -0.012);
+      academyTrimGroup.add(capelet);
+
+      const capeletHem = new THREE.Mesh(capeletHemGeo, goldFiligreeMat);
+      capeletHem.scale.set(1.04, 0.74, 1);
+      capeletHem.position.set(0, -0.078, -0.012);
+      academyTrimGroup.add(capeletHem);
+    }
+
+    // 3. Ornate Academy Neckline Brooch (gold bezel + colored gem + dainty satin bow accent)
+    const broochBezelGeo = new THREE.CylinderGeometry(0.016, 0.018, 0.006, 16);
+    broochBezelGeo.rotateX(Math.PI / 2);
+    const broochGemGeo = new THREE.OctahedronGeometry(0.0115, 0);
+    disposables.push(broochBezelGeo, broochGemGeo);
+
+    const broochBezel = new THREE.Mesh(broochBezelGeo, goldFiligreeMat);
+    broochBezel.position.set(0, 0.014, 0.092);
+    const broochGem = new THREE.Mesh(broochGemGeo, broochGemMat);
+    broochGem.scale.set(0.95, 1.2, 0.55);
+    broochGem.position.set(0, 0.014, 0.097);
+    academyTrimGroup.add(broochBezel, broochGem);
+
+    if (isFemale) {
+      const collarBow = buildSatinRibbonBow(
+        outfitVariant === 'forest-scout' ? '#F472B6' : fabHex,
+        0.72,
+        disposables
+      );
+      collarBow.position.set(0, 0.012, 0.088);
+      academyTrimGroup.add(collarBow);
+    }
+
     attachWorldObjectToBone(
       spine03Bone,
       new THREE.Vector3(0, collarPos.y + 0.04, collarPos.z + 0.015),
-      innerCollar
+      academyTrimGroup
     );
   }
 
@@ -2095,80 +2668,79 @@ export async function loadRiggedHero(
 
     const satinMat = new THREE.MeshPhysicalMaterial({
       color: fabHex,
-      roughness: 0.34,
-      metalness: 0.08,
+      roughness: 0.36,
+      metalness: 0.06,
       sheen: 0.85,
       sheenRoughness: 0.32,
-      sheenColor: new THREE.Color(trimHex).lerp(new THREE.Color('#FFFFFF'), 0.45),
-      clearcoat: 0.12,
+      sheenColor: new THREE.Color(trimHex).lerp(new THREE.Color('#FFFBEB'), 0.45),
+      clearcoat: 0.1,
       clearcoatRoughness: 0.35,
       side: THREE.DoubleSide,
     });
     const tulleMat = new THREE.MeshPhysicalMaterial({
       color: trimHex,
-      roughness: 0.28,
-      metalness: 0.12,
+      roughness: 0.3,
+      metalness: 0.1,
       sheen: 0.9,
       sheenColor: new THREE.Color('#FFFFFF'),
       transparent: true,
-      opacity: isPrincessBallgown ? 0.86 : 0.72,
+      opacity: isPrincessBallgown ? 0.86 : 0.74,
       side: THREE.DoubleSide,
     });
-    const ribbonMat = new THREE.MeshPhysicalMaterial({
-      color: trimHex,
+    const goldHemMat = new THREE.MeshStandardMaterial({
+      color: '#E5B857',
       roughness: 0.25,
-      metalness: 0.18,
-      sheen: 0.75,
-      sheenColor: new THREE.Color('#FEF3C7'),
+      metalness: 0.82,
     });
-    disposables.push(satinMat, tulleMat, ribbonMat);
+    disposables.push(satinMat, tulleMat, goldHemMat);
 
-    const skirtHeight = isPrincessBallgown ? 0.42 : 0.34;
-    const bottomRadius = isPrincessBallgown ? 0.31 : 0.25;
-    const skirtGeo = new THREE.CylinderGeometry(0.145, bottomRadius, skirtHeight, 26, 1, true);
-    const hemTorusGeo = new THREE.TorusGeometry(bottomRadius - 0.008, 0.012, 8, 28);
+    const skirtHeight = isPrincessBallgown ? 0.42 : 0.35;
+    const bottomRadius = isPrincessBallgown ? 0.31 : 0.255;
+    // Smooth bell-curved LatheGeometry skirt profile instead of rigid cone cylinder
+    const skirtProfile = [
+      new THREE.Vector2(0.14, 0),
+      new THREE.Vector2(0.165, -skirtHeight * 0.28),
+      new THREE.Vector2(bottomRadius * 0.84, -skirtHeight * 0.68),
+      new THREE.Vector2(bottomRadius, -skirtHeight),
+    ];
+    const skirtGeo = new THREE.LatheGeometry(skirtProfile, 30);
+    const hemTorusGeo = new THREE.TorusGeometry(bottomRadius - 0.005, 0.0085, 10, 32);
     hemTorusGeo.rotateX(Math.PI / 2);
-    const waistSashGeo = new THREE.TorusGeometry(0.142, 0.016, 10, 24);
+    const waistSashGeo = new THREE.TorusGeometry(0.143, 0.014, 10, 26);
     waistSashGeo.rotateX(Math.PI / 2);
     disposables.push(skirtGeo, hemTorusGeo, waistSashGeo);
 
     const skirtMesh = new THREE.Mesh(skirtGeo, satinMat);
-    skirtMesh.position.y = -skirtHeight * 0.46;
     skirtMesh.scale.set(1, 1, options?.studyRoomMode ? 0.82 : 0.94);
     skirtGroup.add(skirtMesh);
 
-    const hemTrim = new THREE.Mesh(hemTorusGeo, tulleMat);
-    hemTrim.position.y = -skirtHeight * 0.95;
+    const hemTrim = new THREE.Mesh(hemTorusGeo, goldHemMat);
+    hemTrim.position.y = -skirtHeight * 0.98;
     hemTrim.scale.set(1, 1, options?.studyRoomMode ? 0.82 : 0.94);
     skirtGroup.add(hemTrim);
 
     if (isPrincessBallgown) {
-      const overSkirtGeo = new THREE.CylinderGeometry(0.148, bottomRadius * 0.88, skirtHeight * 0.68, 22, 1, true);
+      const overProfile = [
+        new THREE.Vector2(0.144, 0),
+        new THREE.Vector2(0.18, -skirtHeight * 0.26),
+        new THREE.Vector2(bottomRadius * 0.88, -skirtHeight * 0.66),
+      ];
+      const overSkirtGeo = new THREE.LatheGeometry(overProfile, 26);
       disposables.push(overSkirtGeo);
       const overSkirt = new THREE.Mesh(overSkirtGeo, tulleMat);
-      overSkirt.position.y = -skirtHeight * 0.34;
       overSkirt.scale.set(1.03, 1, options?.studyRoomMode ? 0.84 : 0.95);
       skirtGroup.add(overSkirt);
     }
 
-    const waistSash = new THREE.Mesh(waistSashGeo, ribbonMat);
-    waistSash.position.y = 0.01;
+    const waistSash = new THREE.Mesh(waistSashGeo, goldHemMat);
+    waistSash.position.y = 0.008;
     waistSash.scale.set(1.02, 1, 0.82);
     skirtGroup.add(waistSash);
 
-    // Front/back dainty ribbon bow knot
-    const bowLoopGeo = new THREE.BoxGeometry(0.044, 0.022, 0.012);
-    const bowGemGeo = new THREE.OctahedronGeometry(0.012, 0);
-    disposables.push(bowLoopGeo, bowGemGeo);
-    const bowLeft = new THREE.Mesh(bowLoopGeo, ribbonMat);
-    bowLeft.position.set(-0.022, 0.008, 0.125);
-    bowLeft.rotation.z = 0.25;
-    const bowRight = new THREE.Mesh(bowLoopGeo, ribbonMat);
-    bowRight.position.set(0.022, 0.008, 0.125);
-    bowRight.rotation.z = -0.25;
-    const bowGem = new THREE.Mesh(bowGemGeo, ribbonMat);
-    bowGem.position.set(0, 0.008, 0.132);
-    skirtGroup.add(bowLeft, bowRight, bowGem);
+    // Sculpted satin waist bow
+    const waistBow = buildSatinRibbonBow(trimHex, 0.95, disposables);
+    waistBow.position.set(0, 0.006, 0.124);
+    skirtGroup.add(waistBow);
 
     attachWorldObjectToBone(pelvisBone, new THREE.Vector3(pPos.x, pPos.y + 0.01, pPos.z), skirtGroup);
   }
