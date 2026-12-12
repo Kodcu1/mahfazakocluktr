@@ -48,6 +48,15 @@ const WHATSAPP_APPOINTMENT_URL =
 const CONTACT_PHONE_HREF = 'tel:+905539879931';
 const CONTACT_PHONE_DISPLAY = '0553 987 9931';
 
+const FOUNDER_LINKEDIN_URL = 'https://www.linkedin.com/in/serkankocakviking';
+const FOUNDER_PHOTO_SRC = '/founder-serkan-kocak.jpg';
+const FOUNDER_EXPERTISE_TAGS = [
+  'Tarih Eğitimi & Sınav Koçluğu',
+  'Viking Tarihi Araştırmaları',
+  'Osmanlı Tarihi',
+  'Eğitim Teknolojileri',
+] as const;
+
 function WhatsAppIcon({ className = 'w-4 h-4' }: { className?: string }) {
   return (
     <svg
@@ -57,6 +66,19 @@ function WhatsAppIcon({ className = 'w-4 h-4' }: { className?: string }) {
       className={className}
     >
       <path d="M20.52 3.48A11.82 11.82 0 0 0 12.06 0C5.49 0 .14 5.34.14 11.91c0 2.1.55 4.15 1.59 5.96L0 24l6.3-1.65a11.88 11.88 0 0 0 5.75 1.47h.01c6.57 0 11.92-5.34 11.92-11.91 0-3.18-1.24-6.17-3.46-8.43ZM12.06 21.8h-.01a9.87 9.87 0 0 1-5.04-1.38l-.36-.21-3.74.98 1-3.64-.24-.37a9.83 9.83 0 0 1-1.52-5.27c0-5.45 4.44-9.89 9.9-9.89 2.64 0 5.13 1.03 7 2.9a9.84 9.84 0 0 1 2.9 7c0 5.45-4.44 9.88-9.89 9.88Zm5.43-7.41c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.08-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.13-.27-.2-.57-.35Z" />
+    </svg>
+  );
+}
+
+function LinkedInIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286ZM5.337 7.433a2.062 2.062 0 1 1 0-4.125 2.062 2.062 0 0 1 0 4.125ZM7.119 20.452H3.555V9h3.564v11.452ZM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003Z" />
     </svg>
   );
 }
@@ -79,6 +101,7 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
   const [showcaseField, setShowcaseField] = useState<CoachingBoxField>('SAY');
   const [activeTabFeature, setActiveTabFeature] = useState<'student' | 'coach'>('student');
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+  const [founderPhotoError, setFounderPhotoError] = useState(false);
 
   useEffect(() => {
     if (propPlans && propPlans.length > 0) {
@@ -177,6 +200,9 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
             <a href="#paketler" className="hover:text-[#111827] transition whitespace-nowrap">
               Paketler
             </a>
+            <a href="#hakkimizda" className="hover:text-[#111827] transition whitespace-nowrap">
+              Hakkımızda
+            </a>
             <a href="#sss" className="hover:text-[#111827] transition whitespace-nowrap">
               SSS
             </a>
@@ -249,6 +275,13 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
               className="block font-semibold text-[#111827]"
             >
               Paketler
+            </a>
+            <a
+              href="#hakkimizda"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block font-semibold text-[#111827]"
+            >
+              Hakkımızda
             </a>
             <a
               href="#sss"
@@ -1094,8 +1127,114 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
         </div>
       </section>
 
-      {/* J. SIK SORULAN SORULAR (FAQ) */}
-      <section id="sss" className="py-20 bg-[#F8FAFC] border-b border-[#E2E8F0]">
+      {/* J. KURUCU & HAKKIMIZDA */}
+      <section
+        id="hakkimizda"
+        className="py-20 bg-[#F7F8FC] border-b border-[#E2E8F0] scroll-mt-24"
+      >
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-10 lg:p-12">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+              {/* Sol Kolon: Kurucu Fotoğrafı */}
+              <div className="lg:col-span-4 flex flex-col items-center lg:items-start">
+                <div className="w-full max-w-[300px] lg:max-w-none aspect-square sm:aspect-[4/5] rounded-2xl overflow-hidden border border-slate-200 shadow-md bg-[#F7F8FC]">
+                  {!founderPhotoError ? (
+                    <img
+                      src={FOUNDER_PHOTO_SRC}
+                      alt="Eğitimci-Yazar Serkan Koçak — Mahfaza Kurucusu"
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      onError={() => setFounderPhotoError(true)}
+                      className="w-full h-full object-cover object-top"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#0F172A] via-[#1E293B] to-[#4C1D95] text-white p-6 text-center">
+                      <span className="text-4xl font-black tracking-tight">SK</span>
+                      <span className="mt-2 text-xs font-semibold text-white/80">
+                        Serkan Koçak
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Sağ Kolon: Kurucu Biyografi & Vizyon */}
+              <div className="lg:col-span-8 space-y-5 text-left">
+                <div className="space-y-2.5">
+                  <div className="inline-flex items-center px-3 py-1 rounded-full bg-[#5B21B6]/10 border border-[#5B21B6]/20 text-[#5B21B6] text-[11px] font-extrabold tracking-wider">
+                    KURUCU &amp; VİZYON
+                  </div>
+                  <h2
+                    className="text-2xl sm:text-3xl lg:text-[34px] font-black text-[#0F172A] tracking-tight leading-tight"
+                    style={{ textWrap: 'balance' }}
+                  >
+                    Eğitimci-Yazar Serkan Koçak Tarafından Kuruldu
+                  </h2>
+                  <p className="text-xs sm:text-sm font-bold text-[#475569]">
+                    Tarih Öğretmeni • Araştırmacı Yazar • Akademik Koç
+                  </p>
+                </div>
+
+                <div className="space-y-4 text-sm sm:text-[15px] text-[#334155] leading-relaxed">
+                  <p>
+                    Mahfaza, yıllardır sınav hazırlık süreçlerinde (YKS, LGS, KPSS) yüzlerce
+                    öğrenciye rehberlik eden{' '}
+                    <strong className="font-bold text-[#0F172A]">
+                      Eğitimci-Yazar Serkan Koçak
+                    </strong>{' '}
+                    tarafından; disiplinli akademik koçluğu, Türkiye Geneli kurumsal deneme
+                    kültürünü ve modern yapay zekâ teknolojisini tek çatı altında buluşturmak
+                    amacıyla kuruldu.
+                  </p>
+                  <p>
+                    Akademik çalışmalarında ve kaleme aldığı eserlerde{' '}
+                    <strong className="font-bold text-[#0F172A]">
+                      Viking Çağı İskandinavya tarihi
+                    </strong>
+                    ,{' '}
+                    <strong className="font-bold text-[#0F172A]">
+                      İskandinav-Bizans temasları
+                    </strong>{' '}
+                    ve{' '}
+                    <strong className="font-bold text-[#0F172A]">Osmanlı tarihi</strong> üzerine
+                    derinlemesine araştırmalar yürüten Serkan Koçak; tarihsel analiz disiplinini ve
+                    stratejik düşünme alışkanlığını Mahfaza&apos;nın öğrenci koçluğu sistemine
+                    aktarmaktadır.
+                  </p>
+                </div>
+
+                {/* Öne Çıkan Uzmanlık Etiketleri */}
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {FOUNDER_EXPERTISE_TAGS.map((tag) => (
+                    <span
+                      key={tag}
+                      className="inline-flex items-center px-3 py-1.5 rounded-full bg-[#F7F8FC] border border-slate-200 text-xs font-semibold text-[#1E293B]"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+
+                {/* LinkedIn CTA */}
+                <div className="pt-2">
+                  <a
+                    href={FOUNDER_LINKEDIN_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-2.5 px-5 py-3 rounded-xl bg-[#0F172A] hover:bg-[#1E293B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5B21B6] text-white font-bold text-xs sm:text-sm shadow-sm transition-colors whitespace-nowrap"
+                  >
+                    <LinkedInIcon className="w-4 h-4 text-[#A78BFA] shrink-0" />
+                    <span>LinkedIn Profilini İncele</span>
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* K. SIK SORULAN SORULAR (FAQ) */}
+      <section id="sss" className="py-20 bg-[#F8FAFC] border-b border-[#E2E8F0] scroll-mt-24">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
           <div className="text-center space-y-3">
             <div className="text-xs font-bold text-[#0F766E] uppercase tracking-wider">Merak Edilenler</div>
@@ -1175,6 +1314,7 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
 
             <div className="space-y-2.5">
               <div className="text-xs font-bold text-white uppercase tracking-wider">Kurumsal & Paketler</div>
+              <a href="#hakkimizda" className="block hover:text-white transition">Hakkımızda</a>
               <a href="#paketler" className="block hover:text-white transition">Fiyatlandırma</a>
               <a href="#sss" className="block hover:text-white transition">Sık Sorulan Sorular</a>
               <button type="button" onClick={() => onOpenAuth('login')} className="block hover:text-white transition">Giriş Yap</button>
@@ -1209,9 +1349,25 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
             </div>
           </div>
 
-          <div className="pt-8 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-white/50">
-            <div>© 2026 Mahfaza.co 2.0 · Tüm hakları saklıdır.</div>
-            <div className="flex items-center gap-4">
+          <div className="pt-8 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-white/60">
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-3 gap-y-1.5">
+              <span>© 2026 Mahfaza.co 2.0 · Tüm hakları saklıdır.</span>
+              <span aria-hidden="true" className="hidden sm:inline text-white/30">·</span>
+              <span className="inline-flex items-center gap-2 text-white/75">
+                <span>Eğitimci-Yazar Serkan Koçak tarafından kuruldu.</span>
+                <a
+                  href={FOUNDER_LINKEDIN_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Serkan Koçak LinkedIn Profili"
+                  title="Serkan Koçak — LinkedIn"
+                  className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-white/10 hover:bg-[#5B21B6] text-white/85 hover:text-white transition-colors"
+                >
+                  <LinkedInIcon className="w-3.5 h-3.5" />
+                </a>
+              </span>
+            </div>
+            <div className="flex items-center gap-4 text-white/50">
               <span>Güvenli Supabase Altyapısı</span>
               <span>·</span>
               <span>Crisp Nordic Studio Tasarım Dili</span>
