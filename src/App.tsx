@@ -3,6 +3,7 @@ import { MotionConfig, AnimatePresence, motion } from 'motion/react';
 import { LeagueCrestSvg } from './components/common/LeagueCrests';
 import { LandingPage } from './components/LandingPage';
 import { AuthModal } from './components/AuthModal';
+import { WizardExamTrackPrefill } from './config/netCalculatorConfig';
 import {
   Sidebar,
   ActiveTab,
@@ -803,6 +804,7 @@ export default function App() {
   const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register'>('login');
   const [preselectedLandingPlan, setPreselectedLandingPlan] =
     useState<LandingPreselectedPlan | null>(null);
+  const [initialExamTrack, setInitialExamTrack] = useState<WizardExamTrackPrefill | null>(null);
   const [initialInviteCode, setInitialInviteCode] = useState<string | null>(null);
   const [welcomeCouponCode, setWelcomeCouponCode] = useState<string | null>(null);
 
@@ -7176,14 +7178,16 @@ export default function App() {
       <>
         <LandingPage
           plans={commercial.plans}
-          onOpenAuth={(mode, preselected) => {
+          onOpenAuth={(mode, preselected, examTrack) => {
             setAuthInitialMode(mode);
             setPreselectedLandingPlan(preselected ?? null);
+            setInitialExamTrack(examTrack ?? null);
             setAuthModalOpen(true);
           }}
           onOpenFrekans={() => {
             setAuthInitialMode('login');
             setPreselectedLandingPlan(null);
+            setInitialExamTrack(null);
             setAuthModalOpen(true);
           }}
         />
@@ -7195,6 +7199,7 @@ export default function App() {
             setWelcomeCouponCode(couponCode);
             setAuthInitialMode('register');
             setPreselectedLandingPlan(null);
+            setInitialExamTrack(null);
             setAuthModalOpen(true);
           }}
         />
@@ -7204,10 +7209,12 @@ export default function App() {
           onClose={() => {
             setAuthModalOpen(false);
             setPreselectedLandingPlan(null);
+            setInitialExamTrack(null);
           }}
           initialMode={authInitialMode}
           initialInviteCode={initialInviteCode}
           initialCouponCode={welcomeCouponCode}
+          initialExamTrack={initialExamTrack}
           preselectedPlan={preselectedLandingPlan}
           plans={commercial.plans}
           onLoginSuccess={handleLoginSuccess}

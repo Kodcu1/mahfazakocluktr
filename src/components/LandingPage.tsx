@@ -42,6 +42,8 @@ import {
   PlanCategory,
   SubscriptionPlan,
 } from '../types';
+import { WizardExamTrackPrefill } from '../config/netCalculatorConfig';
+import { PublicNetCalculatorSection } from './PublicNetCalculatorSection';
 
 const WHATSAPP_APPOINTMENT_URL =
   'https://wa.me/905539879931?text=Merhaba%2C%20Mahfaza%20Ko%C3%A7luk%20i%C3%A7in%20%C3%BCcretsiz%20birebir%20akademik%20analiz%20ve%20%C3%B6n%20g%C3%B6r%C3%BC%C5%9Fme%20randevusu%20almak%20istiyorum.';
@@ -85,7 +87,11 @@ function LinkedInIcon({ className = 'w-4 h-4' }: { className?: string }) {
 
 interface LandingPageProps {
   plans?: SubscriptionPlan[];
-  onOpenAuth: (mode: 'login' | 'register', preselected?: LandingPreselectedPlan) => void;
+  onOpenAuth: (
+    mode: 'login' | 'register',
+    preselected?: LandingPreselectedPlan,
+    examTrack?: WizardExamTrackPrefill
+  ) => void;
   onOpenFrekans: () => void;
 }
 
@@ -180,30 +186,33 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
             </span>
           </a>
 
-          <nav className="hidden lg:flex items-center gap-7 text-sm font-semibold text-[#64748B]">
-            <a href="#ozellikler" className="hover:text-[#111827] transition whitespace-nowrap">
+          <nav className="hidden lg:flex items-center gap-6 text-sm font-semibold text-[#64748B]">
+            <a href="#net-hesapla" className="hover:text-[#5B21B6] transition whitespace-nowrap shrink-0">
+              Net Hesapla
+            </a>
+            <a href="#ozellikler" className="hover:text-[#111827] transition whitespace-nowrap shrink-0">
               Özellikler
             </a>
-            <a href="#ogrenciler" className="hover:text-[#111827] transition whitespace-nowrap">
+            <a href="#ogrenciler" className="hover:text-[#111827] transition whitespace-nowrap shrink-0">
               Öğrenciler
             </a>
-            <a href="#koclar" className="hover:text-[#111827] transition whitespace-nowrap">
+            <a href="#koclar" className="hover:text-[#111827] transition whitespace-nowrap shrink-0">
               Akademik Koçlar
             </a>
             <button
               type="button"
               onClick={onOpenFrekans}
-              className="hover:text-[#0F766E] transition whitespace-nowrap inline-flex items-center gap-1.5"
+              className="hover:text-[#0F766E] transition whitespace-nowrap shrink-0 inline-flex items-center gap-1.5"
             >
               <Zap className="w-3.5 h-3.5 text-[#0F766E]" /> Frekans
             </button>
-            <a href="#paketler" className="hover:text-[#111827] transition whitespace-nowrap">
+            <a href="#paketler" className="hover:text-[#111827] transition whitespace-nowrap shrink-0">
               Paketler
             </a>
-            <a href="#hakkimizda" className="hover:text-[#111827] transition whitespace-nowrap">
+            <a href="#hakkimizda" className="hover:text-[#111827] transition whitespace-nowrap shrink-0">
               Hakkımızda
             </a>
-            <a href="#sss" className="hover:text-[#111827] transition whitespace-nowrap">
+            <a href="#sss" className="hover:text-[#111827] transition whitespace-nowrap shrink-0">
               SSS
             </a>
           </nav>
@@ -238,6 +247,13 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
 
         {mobileMenuOpen && (
           <div className="lg:hidden bg-white border-b border-[#E2E8F0] px-6 py-5 space-y-4 text-sm shadow-xl">
+            <a
+              href="#net-hesapla"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block font-semibold text-[#5B21B6]"
+            >
+              Net Hesapla
+            </a>
             <a
               href="#ozellikler"
               onClick={() => setMobileMenuOpen(false)}
@@ -481,6 +497,11 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
           </div>
         </div>
       </section>
+
+      {/* C2. YKS • LGS • KPSS NET HESAPLAMA ARACI */}
+      <PublicNetCalculatorSection
+        onOpenWizardWithTrack={(track) => onOpenAuth('register', undefined, track)}
+      />
 
       {/* D. PLATFORM NASIL ÇALIŞIR? */}
       <section className="py-20 bg-[#F8FAFC] border-b border-[#E2E8F0]">
@@ -1306,6 +1327,7 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
 
             <div className="space-y-2.5">
               <div className="text-xs font-bold text-white uppercase tracking-wider">Platform</div>
+              <a href="#net-hesapla" className="block hover:text-white transition">Net Hesaplama Aracı</a>
               <a href="#ozellikler" className="block hover:text-white transition">Özellikler</a>
               <a href="#ogrenciler" className="block hover:text-white transition">Öğrenci Deneyimi</a>
               <a href="#koclar" className="block hover:text-white transition">Akademik Koçluk</a>

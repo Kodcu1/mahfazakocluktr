@@ -68,6 +68,7 @@ import {
   MAX_RECEIPT_BYTES,
   uploadPaymentReceiptFile,
 } from '../services/commercialService';
+import { WizardExamTrackPrefill } from '../config/netCalculatorConfig';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -75,6 +76,7 @@ interface AuthModalProps {
   initialMode?: 'login' | 'register';
   initialInviteCode?: string | null;
   initialCouponCode?: string | null;
+  initialExamTrack?: WizardExamTrackPrefill | null;
   preselectedPlan?: LandingPreselectedPlan | null;
   plans?: SubscriptionPlan[];
   onLoginSuccess: (user: any, role?: UserRole) => void;
@@ -87,6 +89,7 @@ export function AuthModal({
   initialMode = 'login',
   initialInviteCode = null,
   initialCouponCode = null,
+  initialExamTrack = null,
   preselectedPlan = null,
   plans: propPlans,
   onLoginSuccess,
@@ -237,6 +240,13 @@ export function AuthModal({
       const isFreeSelected =
         preselectedPlan.planKey === 'student_free' || preselectedPlan.planKey === 'coach_free';
       setSelectedPlanOption(isFreeSelected ? 'free' : 'landing_plan');
+    } else if (initialExamTrack) {
+      setRole('student');
+      setExamType(initialExamTrack.examType);
+      if (initialExamTrack.boxField) {
+        setPreselectedBoxField(initialExamTrack.boxField);
+      }
+      setSelectedPlanOption('coaching_base');
     } else {
       setSelectedPlanOption('free');
     }
@@ -245,7 +255,7 @@ export function AuthModal({
       setRole('student');
       verifyInviteCode(initialInviteCode.trim().toUpperCase());
     }
-  }, [initialMode, isOpen, initialInviteCode, initialCouponCode, preselectedPlan]);
+  }, [initialMode, isOpen, initialInviteCode, initialCouponCode, initialExamTrack, preselectedPlan]);
 
   useEffect(() => {
     if (propPlans && propPlans.length > 0) {
