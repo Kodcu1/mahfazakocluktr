@@ -23,6 +23,7 @@ import {
   Truck,
   MapPin,
   Phone,
+  FlaskConical,
 } from 'lucide-react';
 import {
   BILLING_TERM_META,
@@ -51,12 +52,15 @@ const CONTACT_PHONE_HREF = 'tel:+905539879931';
 const CONTACT_PHONE_DISPLAY = '0553 987 9931';
 
 const FOUNDER_LINKEDIN_URL = 'https://www.linkedin.com/in/serkankocakviking';
-const FOUNDER_PHOTO_SRC = '/founder-serkan-kocak.jpg';
-const FOUNDER_EXPERTISE_TAGS = [
-  'Tarih Eğitimi & Sınav Koçluğu',
-  'Viking Tarihi Araştırmaları',
-  'Osmanlı Tarihi',
+const SERKAN_EXPERTISE_TAGS = [
+  'Tarih & Sınav Koçluğu',
+  'Viking & Osmanlı Tarihi',
   'Eğitim Teknolojileri',
+] as const;
+const AYSEGUL_EXPERTISE_TAGS = [
+  'Fen Bilimleri Eğitimi',
+  'LGS Hazırlık & Rehberlik',
+  'Akademik Takip',
 ] as const;
 
 function WhatsAppIcon({ className = 'w-4 h-4' }: { className?: string }) {
@@ -107,7 +111,6 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
   const [showcaseField, setShowcaseField] = useState<CoachingBoxField>('SAY');
   const [activeTabFeature, setActiveTabFeature] = useState<'student' | 'coach'>('student');
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
-  const [founderPhotoError, setFounderPhotoError] = useState(false);
 
   useEffect(() => {
     if (propPlans && propPlans.length > 0) {
@@ -1148,108 +1151,143 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
         </div>
       </section>
 
-      {/* J. KURUCU & HAKKIMIZDA */}
+      {/* J. KURUCULARIMIZ & HAKKIMIZDA */}
       <section
         id="hakkimizda"
-        className="py-20 bg-[#F7F8FC] border-b border-[#E2E8F0] scroll-mt-24"
+        className="py-20 bg-[#F7F8FC] border-b border-slate-200 scroll-mt-24"
       >
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-10 lg:p-12">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-              {/* Sol Kolon: Kurucu Fotoğrafı */}
-              <div className="lg:col-span-4 flex flex-col items-center lg:items-start">
-                <div className="w-full max-w-[300px] lg:max-w-none aspect-square sm:aspect-[4/5] rounded-2xl overflow-hidden border border-slate-200 shadow-md bg-[#F7F8FC]">
-                  {!founderPhotoError ? (
-                    <img
-                      src={FOUNDER_PHOTO_SRC}
-                      alt="Eğitimci-Yazar Serkan Koçak — Mahfaza Kurucusu"
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                      onError={() => setFounderPhotoError(true)}
-                      className="w-full h-full object-cover object-top"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#0F172A] via-[#1E293B] to-[#4C1D95] text-white p-6 text-center">
-                      <span className="text-4xl font-black tracking-tight">SK</span>
-                      <span className="mt-2 text-xs font-semibold text-white/80">
-                        Serkan Koçak
-                      </span>
-                    </div>
-                  )}
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10 sm:space-y-12">
+          {/* Üst Başlık ve Ortak Vizyon */}
+          <div className="max-w-3xl mx-auto text-center space-y-4">
+            <div className="inline-flex items-center px-3.5 py-1.5 rounded-full bg-[#5B21B6]/10 border border-[#5B21B6]/20 text-[#5B21B6] text-[11px] font-extrabold tracking-wider">
+              KURUCULARIMIZ &amp; VİZYON
+            </div>
+            <h2
+              className="text-2xl sm:text-3xl lg:text-[36px] font-black text-[#0F172A] tracking-tight leading-tight"
+              style={{ textWrap: 'balance' }}
+            >
+              Eğitimci-Yazar Serkan Koçak ve Fen Bilgisi Öğretmeni Ayşegül Koçak Tarafından
+              Kuruldu
+            </h2>
+            <p className="text-sm sm:text-[15px] text-[#334155] leading-relaxed">
+              Mahfaza, yıllardır YKS, LGS ve KPSS hazırlık süreçlerinde öğrencilere rehberlik
+              eden{' '}
+              <strong className="font-bold text-[#0F172A]">
+                Eğitimci-Yazar Serkan Koçak
+              </strong>{' '}
+              ve{' '}
+              <strong className="font-bold text-[#0F172A]">
+                Fen Bilgisi Öğretmeni Ayşegül Koçak
+              </strong>{' '}
+              tarafından; disiplinli akademik koçluğu, Türkiye Geneli kurumsal deneme kültürünü
+              ve modern yapay zekâ teknolojisini tek çatı altında buluşturmak amacıyla birlikte
+              kuruldu.
+            </p>
+          </div>
+
+          {/* İki Yan Yana Kurucu Kartı (Fotoğrafsız, Tipografik & İkonlu) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8 items-stretch">
+            {/* Kurucu Kartı 1: Serkan Koçak */}
+            <article className="bg-white rounded-3xl border border-slate-200 shadow-sm p-7 sm:p-9 flex flex-col justify-between gap-6">
+              <div className="space-y-5">
+                <div className="flex items-start gap-4">
+                  <div className="w-12 h-12 rounded-2xl bg-[#0F172A] text-[#C4B5FD] flex items-center justify-center shrink-0">
+                    <BookOpen className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <div className="space-y-1 min-w-0">
+                    <h3 className="text-xl sm:text-2xl font-black text-[#0F172A] tracking-tight">
+                      Serkan Koçak
+                    </h3>
+                    <p className="text-xs sm:text-sm font-semibold text-[#5B21B6]">
+                      Tarih Öğretmeni • Araştırmacı Yazar • Akademik Koç
+                    </p>
+                  </div>
                 </div>
+
+                <p className="text-sm sm:text-[15px] text-[#334155] leading-relaxed">
+                  Akademik çalışmalarında{' '}
+                  <strong className="font-bold text-[#0F172A]">
+                    Viking Çağı İskandinavya tarihi
+                  </strong>
+                  ,{' '}
+                  <strong className="font-bold text-[#0F172A]">
+                    İskandinav-Bizans temasları
+                  </strong>{' '}
+                  ve{' '}
+                  <strong className="font-bold text-[#0F172A]">Osmanlı tarihi</strong> üzerine
+                  araştırmalar yürüten Serkan Koçak; tarihsel analiz disiplinini ve stratejik
+                  düşünme alışkanlığını Mahfaza&apos;nın sınav koçluğu sistemine aktarmaktadır.
+                </p>
               </div>
 
-              {/* Sağ Kolon: Kurucu Biyografi & Vizyon */}
-              <div className="lg:col-span-8 space-y-5 text-left">
-                <div className="space-y-2.5">
-                  <div className="inline-flex items-center px-3 py-1 rounded-full bg-[#5B21B6]/10 border border-[#5B21B6]/20 text-[#5B21B6] text-[11px] font-extrabold tracking-wider">
-                    KURUCU &amp; VİZYON
-                  </div>
-                  <h2
-                    className="text-2xl sm:text-3xl lg:text-[34px] font-black text-[#0F172A] tracking-tight leading-tight"
-                    style={{ textWrap: 'balance' }}
-                  >
-                    Eğitimci-Yazar Serkan Koçak Tarafından Kuruldu
-                  </h2>
-                  <p className="text-xs sm:text-sm font-bold text-[#475569]">
-                    Tarih Öğretmeni • Araştırmacı Yazar • Akademik Koç
-                  </p>
-                </div>
-
-                <div className="space-y-4 text-sm sm:text-[15px] text-[#334155] leading-relaxed">
-                  <p>
-                    Mahfaza, yıllardır sınav hazırlık süreçlerinde (YKS, LGS, KPSS) yüzlerce
-                    öğrenciye rehberlik eden{' '}
-                    <strong className="font-bold text-[#0F172A]">
-                      Eğitimci-Yazar Serkan Koçak
-                    </strong>{' '}
-                    tarafından; disiplinli akademik koçluğu, Türkiye Geneli kurumsal deneme
-                    kültürünü ve modern yapay zekâ teknolojisini tek çatı altında buluşturmak
-                    amacıyla kuruldu.
-                  </p>
-                  <p>
-                    Akademik çalışmalarında ve kaleme aldığı eserlerde{' '}
-                    <strong className="font-bold text-[#0F172A]">
-                      Viking Çağı İskandinavya tarihi
-                    </strong>
-                    ,{' '}
-                    <strong className="font-bold text-[#0F172A]">
-                      İskandinav-Bizans temasları
-                    </strong>{' '}
-                    ve{' '}
-                    <strong className="font-bold text-[#0F172A]">Osmanlı tarihi</strong> üzerine
-                    derinlemesine araştırmalar yürüten Serkan Koçak; tarihsel analiz disiplinini ve
-                    stratejik düşünme alışkanlığını Mahfaza&apos;nın öğrenci koçluğu sistemine
-                    aktarmaktadır.
-                  </p>
-                </div>
-
-                {/* Öne Çıkan Uzmanlık Etiketleri */}
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {FOUNDER_EXPERTISE_TAGS.map((tag) => (
-                    <span
-                      key={tag}
-                      className="inline-flex items-center px-3 py-1.5 rounded-full bg-[#F7F8FC] border border-slate-200 text-xs font-semibold text-[#1E293B]"
-                    >
-                      {tag}
+              <div className="pt-5 border-t border-slate-100 space-y-5">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs font-semibold text-[#475569]">
+                  {SERKAN_EXPERTISE_TAGS.map((tag, index) => (
+                    <span key={tag} className="inline-flex items-center gap-2.5">
+                      {index > 0 && (
+                        <span aria-hidden="true" className="text-slate-300">
+                          ·
+                        </span>
+                      )}
+                      <span>{tag}</span>
                     </span>
                   ))}
                 </div>
 
-                {/* LinkedIn CTA */}
-                <div className="pt-2">
+                <div>
                   <a
                     href={FOUNDER_LINKEDIN_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-2.5 px-5 py-3 rounded-xl bg-[#0F172A] hover:bg-[#1E293B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5B21B6] text-white font-bold text-xs sm:text-sm shadow-sm transition-colors whitespace-nowrap"
+                    className="inline-flex items-center justify-center gap-2.5 px-5 py-2.5 min-h-[42px] rounded-xl bg-[#0F172A] hover:bg-[#1E293B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5B21B6] text-white font-bold text-xs sm:text-sm transition-colors whitespace-nowrap"
                   >
-                    <LinkedInIcon className="w-4 h-4 text-[#A78BFA] shrink-0" />
-                    <span>LinkedIn Profilini İncele</span>
+                    <LinkedInIcon className="w-4 h-4 text-[#C4B5FD] shrink-0" />
+                    <span>LinkedIn Profili</span>
                   </a>
                 </div>
               </div>
-            </div>
+            </article>
+
+            {/* Kurucu Kartı 2: Ayşegül Koçak */}
+            <article className="bg-white rounded-3xl border border-slate-200 shadow-sm p-7 sm:p-9 flex flex-col justify-between gap-6">
+              <div className="space-y-5">
+                <div className="flex items-start gap-4">
+                  <div className="w-12 h-12 rounded-2xl bg-[#5B21B6]/10 text-[#5B21B6] flex items-center justify-center shrink-0">
+                    <FlaskConical className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <div className="space-y-1 min-w-0">
+                    <h3 className="text-xl sm:text-2xl font-black text-[#0F172A] tracking-tight">
+                      Ayşegül Koçak
+                    </h3>
+                    <p className="text-xs sm:text-sm font-semibold text-[#5B21B6]">
+                      Fen Bilgisi Öğretmeni • LGS &amp; Fen Bilimleri Uzmanı
+                    </p>
+                  </div>
+                </div>
+
+                <p className="text-sm sm:text-[15px] text-[#334155] leading-relaxed">
+                  Fen Bilimleri ve LGS hazırlık süreçlerinde deney, kavramsal anlama ve düzenli
+                  takip odaklı eğitim anlayışıyla öğrencilere rehberlik eden Ayşegül Koçak;
+                  bilimsel düşünme becerisini ve disiplinli çalışma alışkanlığını Mahfaza
+                  ekosistemine taşımaktadır.
+                </p>
+              </div>
+
+              <div className="pt-5 border-t border-slate-100">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs font-semibold text-[#475569]">
+                  {AYSEGUL_EXPERTISE_TAGS.map((tag, index) => (
+                    <span key={tag} className="inline-flex items-center gap-2.5">
+                      {index > 0 && (
+                        <span aria-hidden="true" className="text-slate-300">
+                          ·
+                        </span>
+                      )}
+                      <span>{tag}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </article>
           </div>
         </div>
       </section>
@@ -1376,14 +1414,17 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
               <span>© 2026 Mahfaza.co 2.0 · Tüm hakları saklıdır.</span>
               <span aria-hidden="true" className="hidden sm:inline text-white/30">·</span>
               <span className="inline-flex items-center gap-2 text-white/75">
-                <span>Eğitimci-Yazar Serkan Koçak tarafından kuruldu.</span>
+                <span>
+                  Eğitimci-Yazar Serkan Koçak ve Fen Bilgisi Öğretmeni Ayşegül Koçak tarafından
+                  kuruldu.
+                </span>
                 <a
                   href={FOUNDER_LINKEDIN_URL}
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Serkan Koçak LinkedIn Profili"
                   title="Serkan Koçak — LinkedIn"
-                  className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-white/10 hover:bg-[#5B21B6] text-white/85 hover:text-white transition-colors"
+                  className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-white/10 hover:bg-[#5B21B6] text-white/85 hover:text-white transition-colors shrink-0"
                 >
                   <LinkedInIcon className="w-3.5 h-3.5" />
                 </a>
