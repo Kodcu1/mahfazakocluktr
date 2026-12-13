@@ -461,6 +461,10 @@ function renderAdminModuleIcon(moduleId: AdminModuleTab) {
       return <Crown className="w-4 h-4 text-[#D97706]" />;
     case 'game-world':
       return <Sparkles className="w-4 h-4 text-[#0F766E]" />;
+    case 'equipment':
+      return <Swords className="w-4 h-4 text-[#D97706]" />;
+    case 'welcome-wheel':
+      return <Gift className="w-4 h-4 text-[#10B981]" />;
     case 'users':
       return <Users className="w-4 h-4" />;
     case 'leagues':
@@ -514,8 +518,8 @@ export function Sidebar({
 
   return (
     <aside
-      className={`sticky top-0 h-screen z-30 bg-white student-dark:bg-[#0E1528] text-[#6B7280] student-dark:text-slate-400 transition-all duration-200 hidden md:flex flex-col border-r border-[#E5E7EB] student-dark:border-slate-700/50 shrink-0 print-hidden ${
-        collapsed ? 'w-[76px]' : 'w-[260px]'
+      className={`sticky top-0 h-dvh min-h-0 z-30 bg-white student-dark:bg-[#0E1528] text-[#6B7280] student-dark:text-slate-400 transition-all duration-200 hidden md:flex flex-col border-r border-[#E5E7EB] student-dark:border-slate-700/50 shrink-0 print-hidden ${
+        collapsed ? 'w-[72px]' : 'w-[236px] xl:w-[260px]'
       }`}
     >
       {/* Top Brand & Collapse Toggle */}
@@ -662,7 +666,7 @@ export function Sidebar({
       )}
 
       {/* Navigation Menus — Clean 6+6 Center Architecture */}
-      <div className="flex-1 overflow-y-auto px-3 py-4 space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-3.5 space-y-4">
         {isSuperAdminSession ? (
           <div className="space-y-3">
             <div>

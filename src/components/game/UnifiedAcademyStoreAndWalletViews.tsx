@@ -14,9 +14,11 @@ import {
   Lock,
   Receipt,
   RotateCcw,
+  Shield,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
+  Swords,
   Upload,
   Wallet,
   X,
@@ -28,11 +30,13 @@ import type {
   CharacterAppearanceConfig,
   CharacterCatalogItem,
   CharacterSlotType,
+  ExamResult,
   GameWorldConfig,
   PaymentSettings,
   RewardClaim,
   RewardItem,
   StudentProfile,
+  StudyLog,
   XpPackageOffer,
   XpTopUpOrder,
   XpTransaction,
@@ -49,6 +53,8 @@ import {
   CHARACTER_RARITY_META,
   CHARACTER_SLOT_LABELS,
   computeCharacterEvolutionRank,
+  computeVerifiedGearProgress,
+  evaluateItemMilestoneProgress,
   extractOwnedCharacterItemIds,
   mergeCharacterCatalog,
   normalizeCharacterAppearance,
@@ -78,6 +84,10 @@ function getSlotAppearanceKey(slot: CharacterSlotType): keyof CharacterAppearanc
       return 'capeId';
     case 'armor':
       return 'armorId';
+    case 'weapon':
+      return 'weaponId';
+    case 'shield':
+      return 'shieldId';
     case 'accessory':
       return 'accessoryId';
     case 'shoes':
@@ -101,6 +111,8 @@ interface UnifiedAcademyStoreViewProps {
   rewards: RewardItem[];
   claims: RewardClaim[];
   xpTransactions: XpTransaction[];
+  studyLogs?: StudyLog[];
+  exams?: ExamResult[];
   gameWorldConfig?: GameWorldConfig;
   isDemoSession?: boolean;
   rewardsError?: string | null;
@@ -136,6 +148,8 @@ export const UnifiedAcademyStoreView: React.FC<UnifiedAcademyStoreViewProps> = (
   rewards,
   claims,
   xpTransactions,
+  studyLogs,
+  exams,
   gameWorldConfig,
   isDemoSession = false,
   rewardsError = null,
@@ -148,10 +162,21 @@ export const UnifiedAcademyStoreView: React.FC<UnifiedAcademyStoreViewProps> = (
   onNavigate,
 }) => {
   const gw = useMemo(() => normalizeGameWorldConfig(gameWorldConfig), [gameWorldConfig]);
-  const catalog = useMemo(() => mergeCharacterCatalog(gw.characterCatalog), [gw.characterCatalog]);
+  const catalog = useMemo(
+    () => mergeCharacterCatalog(gw.characterCatalog, gw.deletedEquipmentIds),
+    [gw.characterCatalog, gw.deletedEquipmentIds]
+  );
+  const manualGrantedIds = useMemo(
+    () => gw.manualEquipmentGrants?.[student.id] || [],
+    [gw.manualEquipmentGrants, student.id]
+  );
   const levelInfo = useMemo(
     () => computeAcademicLevel(student.earned_xp_total),
     [student.earned_xp_total]
+  );
+  const gearProgress = useMemo(
+    () => computeVerifiedGearProgress(studyLogs, exams),
+    [studyLogs, exams]
   );
   const ownedIds = useMemo(
     () =>
@@ -159,9 +184,35 @@ export const UnifiedAcademyStoreView: React.FC<UnifiedAcademyStoreViewProps> = (
         catalog,
         xpTransactions,
         academicLevel: levelInfo.level,
+        totalSolvedQuestions: gearProgress.totalSolvedQuestions,
+        completedExamsCount: gearProgress.completedExamsCount,
+        manualGrantedItemIds: manualGrantedIds,
       }),
-    [catalog, xpTransactions, levelInfo.level]
+    [
+      catalog,
+      xpTransactions,
+      levelInfo.level,
+      gearProgress.totalSolvedQuestions,
+      gearProgress.completedExamsCount,
+      manualGrantedIds,
+    ]
   );
+  const weaponMilestoneItems = useMemo(
+    () =>
+      catalog
+        .filter((i) => i.slot === 'weapon' && i.visualVariant !== 'none' && i.active && !i.archived)
+        .sort((a, b) => (a.milestoneTarget ?? 0) - (b.milestoneTarget ?? 0)),
+    [catalog]
+  );
+  const shieldMilestoneItems = useMemo(
+    () =>
+      catalog
+        .filter((i) => i.slot === 'shield' && i.visualVariant !== 'none' && i.active && !i.archived)
+        .sort((a, b) => (a.milestoneTarget ?? 0) - (b.milestoneTarget ?? 0)),
+    [catalog]
+  );
+  const weaponNoneItem = useMemo(() => catalog.find((i) => i.id === 'weapon-none'), [catalog]);
+  const shieldNoneItem = useMemo(() => catalog.find((i) => i.id === 'shield-none'), [catalog]);
   const ownedSpecialCount = useMemo(
     () => catalog.filter((i) => i.unlockType !== 'free' && ownedIds.has(i.id)).length,
     [catalog, ownedIds]
@@ -185,7 +236,7 @@ export const UnifiedAcademyStoreView: React.FC<UnifiedAcademyStoreViewProps> = (
     [appearance]
   );
 
-  const [storeSection, setStoreSection] = useState<'character' | 'coach-rewards'>(
+  const [storeSection, setStoreSection] = useState<'character' | 'arsenal' | 'coach-rewards'>(
     initialViewMode === 'my-claims' ? 'coach-rewards' : 'character'
   );
   const [slotFilter, setSlotFilter] = useState<'ALL' | CharacterSlotType>('ALL');
@@ -195,6 +246,8 @@ export const UnifiedAcademyStoreView: React.FC<UnifiedAcademyStoreViewProps> = (
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedItem, setSelectedItem] = useState<CharacterCatalogItem | null>(null);
+  const [previewWeaponId, setPreviewWeaponId] = useState<string | null>(null);
+  const [previewShieldId, setPreviewShieldId] = useState<string | null>(null);
   const [stageAnim, setStageAnim] = useState<CharacterAnimationState>('idle');
   const [stageFocus, setStageFocus] = useState<CharacterStageFocusMode>('full');
   const [confirmItem, setConfirmItem] = useState<CharacterCatalogItem | null>(null);
@@ -238,15 +291,30 @@ export const UnifiedAcademyStoreView: React.FC<UnifiedAcademyStoreViewProps> = (
       .sort((a, b) => a.priceXp - b.priceXp || (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
   }, [allAvailablePurchasable, slotFilter, rarityFilter, quickFilter, searchQuery, ownedIds, student.xp]);
 
-  // Live 3D preview appearance (read-only try-on — never mutates inventory or balance)
+  const previewWeaponItem = useMemo(
+    () => (previewWeaponId ? catalog.find((c) => c.id === previewWeaponId) || null : null),
+    [catalog, previewWeaponId]
+  );
+  const previewShieldItem = useMemo(
+    () => (previewShieldId ? catalog.find((c) => c.id === previewShieldId) || null : null),
+    [catalog, previewShieldId]
+  );
+
+  // Live 3D preview appearance (independent dual sword + shield preview)
   const previewAppearance = useMemo(() => {
-    if (!selectedItem) return normalizedAppearance;
-    const key = getSlotAppearanceKey(selectedItem.slot);
-    return {
-      ...normalizedAppearance,
-      [key]: selectedItem.id,
-    };
-  }, [normalizedAppearance, selectedItem]);
+    let next = { ...normalizedAppearance };
+    if (selectedItem && selectedItem.slot !== 'weapon' && selectedItem.slot !== 'shield') {
+      const key = getSlotAppearanceKey(selectedItem.slot);
+      next = { ...next, [key]: selectedItem.id };
+    }
+    if (previewWeaponId) {
+      next = { ...next, weaponId: previewWeaponId, equippedWeaponId: previewWeaponId };
+    }
+    if (previewShieldId) {
+      next = { ...next, shieldId: previewShieldId, equippedShieldId: previewShieldId };
+    }
+    return next;
+  }, [normalizedAppearance, selectedItem, previewWeaponId, previewShieldId]);
 
   const equippedTitleItem = catalog.find((i) => i.id === previewAppearance.titleId);
 
@@ -258,22 +326,46 @@ export const UnifiedAcademyStoreView: React.FC<UnifiedAcademyStoreViewProps> = (
   };
 
   const handleSelectPreview = (item: CharacterCatalogItem) => {
-    setSelectedItem(item);
-    setStageFocus(
-      item.slot === 'face' || item.slot === 'hair' || item.slot === 'accessory'
-        ? 'portrait'
-        : 'full'
-    );
+    if (item.slot === 'weapon') {
+      setPreviewWeaponId((prev) => (prev === item.id ? null : item.id));
+      setStageFocus('full');
+    } else if (item.slot === 'shield') {
+      setPreviewShieldId((prev) => (prev === item.id ? null : item.id));
+      setStageFocus('full');
+    } else {
+      setSelectedItem(item);
+      setStageFocus(
+        item.slot === 'face' || item.slot === 'hair' || item.slot === 'accessory'
+          ? 'portrait'
+          : 'full'
+      );
+    }
     triggerStageAnim('equip', 1700);
   };
 
   const handleEquipOwned = (item: CharacterCatalogItem) => {
     if (!ownedIds.has(item.id) || !onSaveAppearance) return;
-    const key = getSlotAppearanceKey(item.slot);
-    onSaveAppearance({
-      ...normalizedAppearance,
-      [key]: item.id,
-    });
+    if (item.slot === 'weapon') {
+      setPreviewWeaponId(null);
+      onSaveAppearance({
+        ...normalizedAppearance,
+        weaponId: item.id,
+        equippedWeaponId: item.id,
+      });
+    } else if (item.slot === 'shield') {
+      setPreviewShieldId(null);
+      onSaveAppearance({
+        ...normalizedAppearance,
+        shieldId: item.id,
+        equippedShieldId: item.id,
+      });
+    } else {
+      const key = getSlotAppearanceKey(item.slot);
+      onSaveAppearance({
+        ...normalizedAppearance,
+        [key]: item.id,
+      });
+    }
     setStageFocus(
       item.slot === 'face' || item.slot === 'hair' || item.slot === 'accessory'
         ? 'portrait'
@@ -367,6 +459,21 @@ export const UnifiedAcademyStoreView: React.FC<UnifiedAcademyStoreViewProps> = (
         </button>
         <button
           type="button"
+          onClick={() => {
+            setStoreSection('arsenal');
+            setStageFocus('full');
+          }}
+          className={`px-3.5 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap inline-flex items-center gap-1.5 transition ${
+            storeSection === 'arsenal'
+              ? 'bg-white student-dark:bg-sky-500 text-[#111827] student-dark:text-slate-950 shadow-xs'
+              : 'text-[#6B7280] student-dark:text-slate-400'
+          }`}
+        >
+          <Swords className="w-3.5 h-3.5" />
+          Kılıç &amp; Kalkan ({weaponMilestoneItems.length + shieldMilestoneItems.length})
+        </button>
+        <button
+          type="button"
           onClick={() => setStoreSection('coach-rewards')}
           className={`px-3.5 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap transition ${
             storeSection === 'coach-rewards'
@@ -393,10 +500,313 @@ export const UnifiedAcademyStoreView: React.FC<UnifiedAcademyStoreViewProps> = (
         </div>
       )}
 
-      {storeSection === 'character' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-[240px_minmax(340px,0.85fr)_minmax(420px,1.15fr)] gap-4 items-stretch lg:h-[calc(100vh-215px)] lg:min-h-[540px] lg:max-h-[760px]">
+      {storeSection === 'arsenal' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,0.85fr)_minmax(360px,1.15fr)] gap-3.5 items-stretch lg:h-[calc(100dvh-196px)] lg:min-h-[460px] lg:max-h-[740px]">
+          {/* Left Stationary 3D Preview Stage */}
+          <div className="min-w-0 lg:h-full lg:min-h-0 flex flex-col gap-2.5 rounded-3xl border border-slate-700/80 bg-gradient-to-b from-[#0A1020] to-[#111C36] p-3 text-white overflow-hidden">
+            <AcademyCharacter3DStage
+              appearance={previewAppearance}
+              catalog={catalog}
+              evolutionRank={evolution.current}
+              academicLevel={levelInfo.level}
+              equippedTitle={equippedTitleItem?.name || 'Akademi Yolcusu'}
+              heroDisplayName={resolveHeroDisplayName(previewAppearance, student.full_name)}
+              animationState={stageAnim}
+              focusMode={stageFocus}
+              onAnimationStateChange={setStageAnim}
+              onFocusModeChange={setStageFocus}
+              animationIntensity={gw.themeAndMotion.animationIntensity}
+              showAnimationBar
+              showControlsOverlay
+              heightClass="h-[290px] sm:h-[340px] lg:h-auto lg:flex-1 lg:min-h-[280px]"
+            />
+            {(previewWeaponItem || previewShieldItem) && (
+              <div className="rounded-2xl border border-amber-400/60 bg-amber-500/15 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="min-w-0 flex-1">
+                  <div className="font-extrabold text-amber-300 flex items-center gap-1 truncate">
+                    <Eye className="w-3.5 h-3.5 shrink-0" />
+                    Önizleme:{' '}
+                    {[previewWeaponItem?.name, previewShieldItem?.name].filter(Boolean).join(' + ')}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewWeaponId(null);
+                    setPreviewShieldId(null);
+                  }}
+                  className="px-2.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-600 text-[11px] font-bold text-slate-100 inline-flex items-center gap-1"
+                >
+                  <X className="w-3 h-3" /> Kapat
+                </button>
+              </div>
+            )}
+            <div className="rounded-2xl border border-slate-700/70 bg-slate-900/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums">
+              <span className="text-slate-300 font-semibold">
+                Doğrulanmış İlerleme:
+              </span>
+              <div className="flex items-center gap-2 font-extrabold">
+                <span className="text-sky-300">
+                  {gearProgress.totalSolvedQuestions.toLocaleString('tr-TR')} Soru
+                </span>
+                <span className="text-slate-600">·</span>
+                <span className="text-emerald-300">
+                  {gearProgress.completedExamsCount.toLocaleString('tr-TR')} Deneme
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Right Scrollable Milestone Swords & Shields Shelf */}
+          <div className="min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain rounded-3xl border border-[#E5E7EB] student-dark:border-slate-700/70 bg-white student-dark:bg-[#131B2E] p-4 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#E5E7EB] student-dark:border-slate-700/70">
+              <div>
+                <h4 className="text-sm sm:text-base font-black text-[#111827] student-dark:text-white flex items-center gap-1.5">
+                  <Swords className="w-4 h-4 text-sky-600 student-dark:text-sky-400" />
+                  Kılıç &amp; Kalkan — Başarı Teçhizatı
+                </h4>
+                <p className="text-[11px] text-[#6B7280] student-dark:text-slate-400 mt-0.5">
+                  XP ile satın alınamaz. Soru çözdükçe ve deneme tamamladıkça kilidi otomatik açılır.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('kahraman-merkezi')}
+                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 student-dark:bg-slate-800 text-[11px] font-bold text-[#111827] student-dark:text-slate-200"
+              >
+                Gardıroba Git
+              </button>
+            </div>
+
+            {/* Question Swords */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-black text-[#111827] student-dark:text-white flex items-center gap-1.5">
+                  <Swords className="w-3.5 h-3.5 text-amber-500" /> Soru Kılıçları (Sağ El)
+                </span>
+                {weaponNoneItem &&
+                  normalizedAppearance.weaponId &&
+                  normalizedAppearance.weaponId !== 'weapon-none' && (
+                    <button
+                      type="button"
+                      onClick={() => handleEquipOwned(weaponNoneItem)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 student-dark:bg-slate-800 text-[11px] font-bold text-[#4B5563] student-dark:text-slate-300"
+                    >
+                      Kılıcı Çıkar
+                    </button>
+                  )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {weaponMilestoneItems.map((item) => {
+                  const prog = evaluateItemMilestoneProgress(item, {
+                    academicLevel: levelInfo.level,
+                    totalSolvedQuestions: gearProgress.totalSolvedQuestions,
+                    completedExamsCount: gearProgress.completedExamsCount,
+                  });
+                  const owned = ownedIds.has(item.id);
+                  const equipped = normalizedAppearance.weaponId === item.id;
+                  const isSelected = previewWeaponId === item.id;
+                  const rarity = CHARACTER_RARITY_META[item.rarity];
+                  const subtitle = item.description.split('—')[0]?.trim() || item.description;
+
+                  return (
+                    <div
+                      key={item.id}
+                      onClick={() => handleSelectPreview(item)}
+                      className={`cursor-pointer rounded-2xl border p-3 flex flex-col justify-between gap-2.5 transition ${
+                        isSelected
+                          ? 'bg-amber-500/10 border-amber-400 shadow-sm'
+                          : equipped
+                          ? 'bg-emerald-500/10 border-emerald-400/60'
+                          : 'bg-white student-dark:bg-[#0E1526] border-[#E5E7EB] student-dark:border-slate-700/70 hover:border-sky-400/60'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <CosmeticItemThumbnail item={item} size="md" />
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-center justify-between gap-1">
+                            <h5 className="text-xs font-extrabold text-[#111827] student-dark:text-white truncate">
+                              {item.name}
+                            </h5>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 ${rarity.badgeClass}`}
+                            >
+                              {rarity.label}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#6B7280] student-dark:text-slate-400 truncate">
+                            {subtitle}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="space-y-1 tabular-nums">
+                        <div className="flex justify-between text-[11px] font-bold">
+                          <span className="text-[#4B5563] student-dark:text-slate-300">
+                            {prog.progressText}
+                          </span>
+                          <span className={prog.unlocked ? 'text-emerald-600' : 'text-sky-600'}>
+                            %{prog.percent}
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-slate-200 student-dark:bg-slate-800 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${prog.unlocked ? 'bg-emerald-500' : 'bg-sky-500'}`}
+                            style={{ width: `${prog.percent}%` }}
+                          />
+                        </div>
+                      </div>
+                      <div
+                        className="flex items-center gap-1.5 pt-1 border-t border-[#E5E7EB] student-dark:border-slate-700/60"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSelectPreview(item)}
+                          className="min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-bold border bg-slate-100 student-dark:bg-slate-800 text-[#374151] student-dark:text-slate-200 border-[#E5E7EB] student-dark:border-slate-700 inline-flex items-center gap-1"
+                        >
+                          <Eye className="w-3 h-3" /> Dene
+                        </button>
+                        {owned ? (
+                          <button
+                            type="button"
+                            onClick={() => handleEquipOwned(item)}
+                            className={`flex-1 min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-extrabold inline-flex items-center justify-center gap-1 ${
+                              equipped
+                                ? 'bg-emerald-500 text-slate-950'
+                                : 'bg-[#111827] student-dark:bg-sky-400 text-white student-dark:text-slate-950'
+                            }`}
+                          >
+                            <Check className="w-3 h-3" /> {equipped ? 'Kuşanıldı' : 'Kuşan'}
+                          </button>
+                        ) : (
+                          <span className="flex-1 min-h-[34px] px-2.5 py-1 rounded-xl bg-slate-100 student-dark:bg-slate-800 text-[11px] font-bold text-[#6B7280] student-dark:text-slate-400 inline-flex items-center justify-center gap-1">
+                            <Lock className="w-3 h-3" /> Hedefle Açılır
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Mock-Exam Shields */}
+            <div className="space-y-2.5 pt-2 border-t border-[#E5E7EB] student-dark:border-slate-700/70">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-black text-[#111827] student-dark:text-white flex items-center gap-1.5">
+                  <Shield className="w-3.5 h-3.5 text-emerald-500" /> Deneme Kalkanları (Sol Kol)
+                </span>
+                {shieldNoneItem &&
+                  normalizedAppearance.shieldId &&
+                  normalizedAppearance.shieldId !== 'shield-none' && (
+                    <button
+                      type="button"
+                      onClick={() => handleEquipOwned(shieldNoneItem)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 student-dark:bg-slate-800 text-[11px] font-bold text-[#4B5563] student-dark:text-slate-300"
+                    >
+                      Kalkanı Çıkar
+                    </button>
+                  )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {shieldMilestoneItems.map((item) => {
+                  const prog = evaluateItemMilestoneProgress(item, {
+                    academicLevel: levelInfo.level,
+                    totalSolvedQuestions: gearProgress.totalSolvedQuestions,
+                    completedExamsCount: gearProgress.completedExamsCount,
+                  });
+                  const owned = ownedIds.has(item.id);
+                  const equipped = normalizedAppearance.shieldId === item.id;
+                  const isSelected = previewShieldId === item.id;
+                  const rarity = CHARACTER_RARITY_META[item.rarity];
+                  const subtitle = item.description.split('—')[0]?.trim() || item.description;
+
+                  return (
+                    <div
+                      key={item.id}
+                      onClick={() => handleSelectPreview(item)}
+                      className={`cursor-pointer rounded-2xl border p-3 flex flex-col justify-between gap-2.5 transition ${
+                        isSelected
+                          ? 'bg-amber-500/10 border-amber-400 shadow-sm'
+                          : equipped
+                          ? 'bg-emerald-500/10 border-emerald-400/60'
+                          : 'bg-white student-dark:bg-[#0E1526] border-[#E5E7EB] student-dark:border-slate-700/70 hover:border-sky-400/60'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <CosmeticItemThumbnail item={item} size="md" />
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-center justify-between gap-1">
+                            <h5 className="text-xs font-extrabold text-[#111827] student-dark:text-white truncate">
+                              {item.name}
+                            </h5>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 ${rarity.badgeClass}`}
+                            >
+                              {rarity.label}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#6B7280] student-dark:text-slate-400 truncate">
+                            {subtitle}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="space-y-1 tabular-nums">
+                        <div className="flex justify-between text-[11px] font-bold">
+                          <span className="text-[#4B5563] student-dark:text-slate-300">
+                            {prog.progressText}
+                          </span>
+                          <span className="text-emerald-600 student-dark:text-emerald-400">
+                            %{prog.percent}
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-slate-200 student-dark:bg-slate-800 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${prog.unlocked ? 'bg-emerald-500' : 'bg-teal-500'}`}
+                            style={{ width: `${prog.percent}%` }}
+                          />
+                        </div>
+                      </div>
+                      <div
+                        className="flex items-center gap-1.5 pt-1 border-t border-[#E5E7EB] student-dark:border-slate-700/60"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSelectPreview(item)}
+                          className="min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-bold border bg-slate-100 student-dark:bg-slate-800 text-[#374151] student-dark:text-slate-200 border-[#E5E7EB] student-dark:border-slate-700 inline-flex items-center gap-1"
+                        >
+                          <Eye className="w-3 h-3" /> Dene
+                        </button>
+                        {owned ? (
+                          <button
+                            type="button"
+                            onClick={() => handleEquipOwned(item)}
+                            className={`flex-1 min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-extrabold inline-flex items-center justify-center gap-1 ${
+                              equipped
+                                ? 'bg-emerald-500 text-slate-950'
+                                : 'bg-[#111827] student-dark:bg-sky-400 text-white student-dark:text-slate-950'
+                            }`}
+                          >
+                            <Check className="w-3 h-3" /> {equipped ? 'Kuşanıldı' : 'Kuşan'}
+                          </button>
+                        ) : (
+                          <span className="flex-1 min-h-[34px] px-2.5 py-1 rounded-xl bg-slate-100 student-dark:bg-slate-800 text-[11px] font-bold text-[#6B7280] student-dark:text-slate-400 inline-flex items-center justify-center gap-1">
+                            <Lock className="w-3 h-3" /> Hedefle Açılır
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : storeSection === 'character' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-[192px_minmax(260px,0.88fr)_minmax(290px,1.12fr)] xl:grid-cols-[224px_minmax(310px,0.88fr)_minmax(380px,1.12fr)] gap-3 items-stretch lg:h-[calc(100dvh-196px)] lg:min-h-[460px] lg:max-h-[740px]">
           {/* PANEL 1: Categories Sidebar (Desktop left scrollable, Mobile horizontal scroll below stage) */}
-          <div className="order-2 lg:order-none lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain rounded-2xl border border-[#E5E7EB] student-dark:border-slate-700/70 bg-white student-dark:bg-[#131B2E] p-2.5">
+          <div className="order-2 lg:order-none min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain rounded-2xl border border-[#E5E7EB] student-dark:border-slate-700/70 bg-white student-dark:bg-[#131B2E] p-2.5">
             <div className="hidden lg:block text-[11px] font-bold text-[#6B7280] student-dark:text-slate-400 mb-2 px-2">
               Kategoriler
             </div>
@@ -440,7 +850,7 @@ export const UnifiedAcademyStoreView: React.FC<UnifiedAcademyStoreViewProps> = (
           </div>
 
           {/* PANEL 2: Stationary Live 3D Character Try-On Stage */}
-          <div className="order-1 lg:order-none lg:h-full lg:min-h-0 flex flex-col gap-2.5 rounded-3xl border border-slate-700/80 bg-gradient-to-b from-[#0A1020] to-[#111C36] p-3 text-white overflow-hidden">
+          <div className="order-1 lg:order-none min-w-0 lg:h-full lg:min-h-0 flex flex-col gap-2.5 rounded-3xl border border-slate-700/80 bg-gradient-to-b from-[#0A1020] to-[#111C36] p-3 text-white overflow-hidden">
             <AcademyCharacter3DStage
               appearance={previewAppearance}
               catalog={catalog}
@@ -455,7 +865,7 @@ export const UnifiedAcademyStoreView: React.FC<UnifiedAcademyStoreViewProps> = (
               animationIntensity={gw.themeAndMotion.animationIntensity}
               showAnimationBar
               showControlsOverlay
-              heightClass="h-[290px] sm:h-[340px] lg:h-auto lg:flex-1 lg:min-h-[340px]"
+              heightClass="h-[280px] sm:h-[330px] lg:h-auto lg:flex-1 lg:min-h-[280px]"
             />
 
             {/* Selected Item Inspector & Try-On Controls */}

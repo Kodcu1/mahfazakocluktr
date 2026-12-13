@@ -78,6 +78,7 @@ import {
   parseCommercialOrderSnapshot,
   TUTORING_LEDGER_CFG_TITLE,
 } from '../config/commercialCatalog';
+import { embedWelcomeCouponInNote } from '../config/welcomeWheelConfig';
 
 export const SUPER_ADMIN_EMAIL = 'mahfaza.co@gmail.com';
 export const PAYMENT_RECEIPT_BUCKET = 'payment-receipts';
@@ -684,8 +685,15 @@ export async function createHavalePaymentRequest(params: {
   plan: SubscriptionPlan;
   termMonths: BillingTermMonths;
   userNote?: string;
+  appliedCoupon?: {
+    code: string;
+    label: string;
+    discountTry: number;
+    originalSubtotalTry: number;
+    finalTotalTry: number;
+  } | null;
 }): Promise<{ ok: boolean; request?: PaymentRequest; error?: string }> {
-  const { userId, userEmail, userName, role, plan, termMonths, userNote } = params;
+  const { userId, userEmail, userName, role, plan, termMonths, userNote, appliedCoupon } = params;
   if (!isUuid(userId)) {
     return {
       ok: false,
@@ -710,6 +718,14 @@ export async function createHavalePaymentRequest(params: {
 
   const billingPeriod = billingTermToPeriod(termMonths);
   const referenceCode = generatePaymentReferenceCode();
+  const effectiveAmount =
+    appliedCoupon && appliedCoupon.discountTry > 0 && appliedCoupon.finalTotalTry > 0
+      ? Math.max(1, Math.min(Number(totalPrice), Math.round(appliedCoupon.finalTotalTry)))
+      : Number(totalPrice);
+  const finalNote = appliedCoupon
+    ? embedWelcomeCouponInNote(userNote?.trim() || '', appliedCoupon)
+    : userNote?.trim() || '';
+
   try {
     const { data, error } = await supabase
       .from('payment_requests')
@@ -722,11 +738,11 @@ export async function createHavalePaymentRequest(params: {
         plan_name_snapshot: plan.name,
         billing_period: billingPeriod,
         duration_months: termMonths,
-        amount: Number(totalPrice),
+        amount: effectiveAmount,
         currency: plan.currency || 'TRY',
         reference_code: referenceCode,
         status: 'awaiting_payment',
-        user_note: userNote?.trim() || '',
+        user_note: finalNote,
       })
       .select('*')
       .single();
@@ -2152,6 +2168,7 @@ export async function createModularHavaleOrder(params: {
   examType?: ExamType;
   userNote?: string;
   catalog?: CommercialServiceCatalog;
+  couponCode?: string;
 }): Promise<{
   ok: boolean;
   quote?: CommercialQuoteResult;
@@ -2168,6 +2185,7 @@ export async function createModularHavaleOrder(params: {
     examType = 'YKS',
     userNote = '',
     catalog,
+    couponCode,
   } = params;
 
   if (!isUuid(userId)) {
@@ -2177,7 +2195,7 @@ export async function createModularHavaleOrder(params: {
     };
   }
 
-  // Prefer server-side authoritative quote & checkout
+  // Prefer server-side authoritative quote & checkout (with server-validated coupon redemption)
   try {
     const { data: sessionData } = await supabase.auth.getSession();
     const token = sessionData?.session?.access_token;
@@ -2195,18 +2213,20 @@ export async function createModularHavaleOrder(params: {
           examType,
           userName,
           userNote,
+          couponCode: couponCode?.trim() || undefined,
         }),
       });
-      if (apiResp.ok) {
-        const json = (await apiResp.json()) as {
-          ok?: boolean;
-          quote?: CommercialQuoteResult;
-          request?: PaymentRequest;
-          error?: string;
-        };
-        if (json.ok && json.request) {
-          return { ok: true, quote: json.quote, request: json.request };
-        }
+      const json = (await apiResp.json().catch(() => null)) as {
+        ok?: boolean;
+        quote?: CommercialQuoteResult;
+        request?: PaymentRequest;
+        error?: string;
+      } | null;
+      if (apiResp.ok && json?.ok && json.request) {
+        return { ok: true, quote: json.quote, request: json.request };
+      }
+      if (apiResp.status === 400 && couponCode && json?.error) {
+        return { ok: false, error: json.error };
       }
     }
   } catch {

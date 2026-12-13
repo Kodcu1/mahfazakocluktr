@@ -155,6 +155,8 @@ export const AcademyCharacterCanvas: React.FC<AcademyCharacterCanvasProps> = ({
   const outfitItem = byId.get(appearance.outfitId);
   const capeItem = byId.get(appearance.capeId);
   const armorItem = byId.get(appearance.armorId);
+  const weaponItem = appearance.weaponId ? byId.get(appearance.weaponId) : undefined;
+  const shieldItem = appearance.shieldId ? byId.get(appearance.shieldId) : undefined;
   const accItem = byId.get(appearance.accessoryId);
   const shoesItem = byId.get(appearance.shoesId);
   const hairItem = byId.get(appearance.hairId);
@@ -168,6 +170,10 @@ export const AcademyCharacterCanvas: React.FC<AcademyCharacterCanvasProps> = ({
   const capeColor = capeItem?.accentColor || '#0D9488';
   const capeSecondary = capeItem?.secondaryColor || '#FDE68A';
   const armorColor = armorItem?.accentColor || '#94A3B8';
+  const weaponColor = weaponItem?.accentColor || '#CBD5E1';
+  const weaponSecondary = weaponItem?.secondaryColor || '#F59E0B';
+  const shieldColor = shieldItem?.accentColor || '#059669';
+  const shieldSecondary = shieldItem?.secondaryColor || '#FDE68A';
   const accColor = accItem?.accentColor || '#FBBF24';
   const shoeColor = shoesItem?.accentColor || '#475569';
 
@@ -176,6 +182,8 @@ export const AcademyCharacterCanvas: React.FC<AcademyCharacterCanvasProps> = ({
   const faceVariant = faceItem?.visualVariant || 'serene';
   const capeVariant = capeItem?.visualVariant || 'none';
   const armorVariant = armorItem?.visualVariant || 'none';
+  const weaponVariant = weaponItem?.visualVariant || 'none';
+  const shieldVariant = shieldItem?.visualVariant || 'none';
   const accVariant = accItem?.visualVariant || 'none';
   const companionVariant = companionItem?.visualVariant || 'none';
 
@@ -1120,6 +1128,106 @@ export const AcademyCharacterCanvas: React.FC<AcademyCharacterCanvasProps> = ({
             <g>
               <polygon points="48,136 53,144 48,152 43,144" fill="#38BDF8" />
               <polygon points="172,136 177,144 172,152 167,144" fill="#A855F7" />
+            </g>
+          )}
+
+          {/* EQUIPPED QUESTION SWORD (Right hand — held cleanly along character's side, never blocking face) */}
+          {weaponVariant !== 'none' && !portraitMode && (
+            <g transform="translate(56, 174) rotate(-20)">
+              {/* Restrained rarity aura for Epic / Legendary / Mythic */}
+              {(weaponVariant === 'sword-sapphire' ||
+                weaponVariant === 'sword-raven' ||
+                weaponVariant === 'sword-apex') && (
+                <path
+                  d="M0 12 L-7 34 L0 74 L7 34 Z"
+                  fill={weaponSecondary}
+                  opacity="0.2"
+                />
+              )}
+              {/* Pommel & Leather Grip */}
+              <circle cx="0" cy="-16" r="3.4" fill={weaponSecondary} stroke="#0F172A" strokeWidth="0.9" />
+              <rect x="-2.4" y="-14" width="4.8" height="15" rx="2" fill="#1E293B" stroke={weaponSecondary} strokeWidth="0.8" />
+              {/* Sculpted Crossguard */}
+              <path
+                d={
+                  weaponVariant === 'sword-raven' || weaponVariant === 'sword-apex'
+                    ? 'M-15 1 Q-7 -3 0 1 Q7 -3 15 1 L11 6 Q0 3 -11 6 Z'
+                    : 'M-12 1 L12 1 L9 5.5 L-9 5.5 Z'
+                }
+                fill={weaponSecondary}
+                stroke="#0F172A"
+                strokeWidth="0.9"
+                strokeLinejoin="round"
+              />
+              {/* Tapered Metallic Blade */}
+              <path
+                d="M-4.6 5 L4.6 5 L3.6 54 L0 68 L-3.6 54 Z"
+                fill={weaponColor}
+                stroke="#0F172A"
+                strokeWidth="1"
+                strokeLinejoin="round"
+              />
+              {/* Center Fuller & Metallic Sheen */}
+              <path d="M0 7 L0 61" stroke="#FFFFFF" strokeOpacity="0.72" strokeWidth="1.35" strokeLinecap="round" />
+              <path d="M-2.2 10 L-1.8 50" stroke={weaponSecondary} strokeOpacity="0.48" strokeWidth="0.85" />
+              {/* Guard Gem Core */}
+              <circle cx="0" cy="3" r="2.4" fill="#FFFFFF" stroke={weaponColor} strokeWidth="1" />
+            </g>
+          )}
+
+          {/* EQUIPPED MOCK-EXAM SHIELD (Left/off-hand forearm — clean heraldic silhouette) */}
+          {shieldVariant !== 'none' && !portraitMode && (
+            <g transform="translate(166, 174) rotate(8)">
+              {/* Restrained rarity aura for Epic / Legendary / Mythic */}
+              {(shieldVariant === 'shield-emerald' ||
+                shieldVariant === 'shield-raven' ||
+                shieldVariant === 'shield-aegis') && (
+                <ellipse cx="0" cy="0" rx="24" ry="29" fill={shieldSecondary} opacity="0.16" />
+              )}
+              {/* Heraldic Kite / Aegis Shield Body */}
+              <path
+                d="M0 -24 L18 -17 V0 C18 13 10.5 22 0 26.5 C-10.5 22 -18 13 -18 0 V-17 Z"
+                fill={shieldColor}
+                stroke={shieldSecondary}
+                strokeWidth="2.6"
+                strokeLinejoin="round"
+              />
+              {/* Inner Bevel Rim */}
+              <path
+                d="M0 -19.2 L13.6 -13.8 V-0.5 C13.6 9.8 7.8 17.2 0 21 C-7.8 17.2 -13.6 9.8 -13.6 -0.5 V-13.8 Z"
+                fill="none"
+                stroke="#FFFFFF"
+                strokeOpacity="0.45"
+                strokeWidth="1.2"
+              />
+              {/* Center Ridge Sheen */}
+              <path d="M0 -19 V21" stroke="#FFFFFF" strokeOpacity="0.24" strokeWidth="1.3" />
+              {/* Center Emblem */}
+              {shieldVariant === 'shield-aegis' ? (
+                <polygon
+                  points="0,-10 3.2,-2.5 10.5,0 3.2,2.5 0,10 -3.2,2.5 -10.5,0 -3.2,-2.5"
+                  fill={shieldSecondary}
+                  stroke="#FFFFFF"
+                  strokeWidth="0.9"
+                />
+              ) : shieldVariant === 'shield-raven' ? (
+                <path
+                  d="M-10 -2 C-6 -7 -2 -6 0 -3 C2 -6 6 -7 10 -2 C6 -1 3 2 0 8 C-3 2 -6 -1 -10 -2 Z"
+                  fill={shieldSecondary}
+                  stroke="#FFFFFF"
+                  strokeWidth="0.8"
+                />
+              ) : (
+                <>
+                  <polygon
+                    points="0,-9 6.5,0 0,9 -6.5,0"
+                    fill={shieldSecondary}
+                    stroke="#FFFFFF"
+                    strokeWidth="0.9"
+                  />
+                  <circle cx="0" cy="0" r="2" fill="#FFFFFF" opacity="0.9" />
+                </>
+              )}
             </g>
           )}
         </g>

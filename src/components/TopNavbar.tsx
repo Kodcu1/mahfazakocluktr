@@ -444,7 +444,7 @@ export function TopNavbar({
         </div>
       )}
 
-      <div className="px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between gap-3">
+      <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-5 lg:px-6 xl:px-8 py-2.5 sm:py-3 flex items-center justify-between gap-2.5">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"

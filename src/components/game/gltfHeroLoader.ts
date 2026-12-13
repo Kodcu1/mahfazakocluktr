@@ -697,6 +697,252 @@ function attachWorldObjectToBone(
   bone.add(holder);
 }
 
+/**
+ * Procedural multi-part 3D Question Sword (right hand attachment).
+ * Authored in local space with grip center at (0,0,0) and blade extending along +Y,
+ * then angled cleanly forward-downward-outward in mount space so it never obstructs the face.
+ */
+function buildWeaponSwordNode(
+  variant: string,
+  accentHex: string,
+  secondaryHex: string | undefined,
+  finish: CharacterCatalogItem['materialFinish'] | undefined,
+  disposables: Array<{ dispose: () => void }>
+): THREE.Group | null {
+  if (!variant || variant === 'none') return null;
+
+  const group = new THREE.Group();
+  const primaryCol = new THREE.Color(accentHex || '#CBD5E1');
+  const secCol = new THREE.Color(secondaryHex || '#F59E0B');
+  const isHighRarity =
+    variant === 'sword-sapphire' ||
+    variant === 'sword-raven' ||
+    variant === 'sword-apex' ||
+    finish === 'celestial' ||
+    finish === 'runic' ||
+    finish === 'crystal';
+
+  const bladeMat = new THREE.MeshStandardMaterial({
+    color: primaryCol,
+    roughness: finish === 'crystal' || finish === 'celestial' ? 0.16 : 0.24,
+    metalness: finish === 'crystal' ? 0.52 : 0.82,
+    emissive: isHighRarity ? primaryCol : new THREE.Color('#000000'),
+    emissiveIntensity: variant === 'sword-apex' ? 0.34 : isHighRarity ? 0.18 : 0,
+  });
+  const guardMat = new THREE.MeshStandardMaterial({
+    color: secCol,
+    roughness: 0.28,
+    metalness: 0.78,
+    emissive: variant === 'sword-apex' || variant === 'sword-raven' ? secCol : new THREE.Color('#000000'),
+    emissiveIntensity: variant === 'sword-apex' ? 0.28 : variant === 'sword-raven' ? 0.16 : 0,
+  });
+  const gripMat = new THREE.MeshStandardMaterial({
+    color: '#1E293B',
+    roughness: 0.78,
+    metalness: 0.12,
+  });
+  const gemMat = new THREE.MeshStandardMaterial({
+    color: secCol,
+    emissive: secCol,
+    emissiveIntensity: isHighRarity ? 0.52 : 0.22,
+    roughness: 0.12,
+    metalness: 0.35,
+  });
+
+  // 1. Wrapped grip cylinder (centered at y = 0 where palm holds it)
+  const gripGeo = new THREE.CylinderGeometry(0.013, 0.015, 0.135, 12);
+  const gripMesh = new THREE.Mesh(gripGeo, gripMat);
+  gripMesh.position.y = 0;
+
+  // 2. Pommel cap + jewel
+  const pommelGeo = new THREE.OctahedronGeometry(0.022, 0);
+  const pommelMesh = new THREE.Mesh(pommelGeo, guardMat);
+  pommelMesh.position.y = -0.078;
+
+  // 3. Sculpted crossguard (distinct silhouettes per tier)
+  const guardWidth =
+    variant === 'sword-apex' ? 0.19 : variant === 'sword-raven' ? 0.17 : 0.145;
+  const guardGeo = new THREE.BoxGeometry(guardWidth, 0.022, 0.032);
+  const guardMesh = new THREE.Mesh(guardGeo, guardMat);
+  guardMesh.position.y = 0.072;
+
+  // Guard wing accents for Epic / Legendary / Mythic tiers
+  const wingGeo = new THREE.ConeGeometry(0.016, 0.068, 4);
+  const leftWing = new THREE.Mesh(wingGeo, guardMat);
+  leftWing.position.set(-guardWidth * 0.52, 0.088, 0);
+  leftWing.rotation.z = variant === 'sword-raven' || variant === 'sword-apex' ? 0.72 : 1.15;
+  const rightWing = new THREE.Mesh(wingGeo, guardMat);
+  rightWing.position.set(guardWidth * 0.52, 0.088, 0);
+  rightWing.rotation.z = variant === 'sword-raven' || variant === 'sword-apex' ? -0.72 : -1.15;
+
+  // Center guard crystal core
+  const coreGemGeo = new THREE.OctahedronGeometry(0.019, 0);
+  const coreGem = new THREE.Mesh(coreGemGeo, gemMat);
+  coreGem.position.set(0, 0.075, 0.016);
+  const coreGemBack = new THREE.Mesh(coreGemGeo, gemMat);
+  coreGemBack.position.set(0, 0.075, -0.016);
+
+  // 4. Beveled tapered blade (ExtrudeGeometry)
+  const bladeLen =
+    variant === 'sword-apex'
+      ? 0.64
+      : variant === 'sword-raven'
+      ? 0.61
+      : variant === 'sword-sapphire'
+      ? 0.58
+      : 0.54;
+  const bladeHalfW = variant === 'sword-apex' ? 0.034 : 0.028;
+  const bladeShape = new THREE.Shape();
+  bladeShape.moveTo(-bladeHalfW, 0);
+  bladeShape.lineTo(bladeHalfW, 0);
+  bladeShape.lineTo(bladeHalfW * 0.72, bladeLen * 0.8);
+  bladeShape.lineTo(0, bladeLen);
+  bladeShape.lineTo(-bladeHalfW * 0.72, bladeLen * 0.8);
+  bladeShape.closePath();
+
+  const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, {
+    depth: 0.008,
+    bevelEnabled: true,
+    bevelThickness: 0.005,
+    bevelSize: 0.004,
+    bevelSegments: 2,
+  });
+  bladeGeo.translate(0, 0, -0.004);
+  const bladeMesh = new THREE.Mesh(bladeGeo, bladeMat);
+  bladeMesh.position.y = 0.082;
+
+  // 5. Center fuller spine ridge
+  const fullerGeo = new THREE.BoxGeometry(0.009, bladeLen * 0.68, 0.018);
+  const fullerMesh = new THREE.Mesh(fullerGeo, isHighRarity ? gemMat : guardMat);
+  fullerMesh.position.y = 0.082 + bladeLen * 0.36;
+
+  group.add(gripMesh, pommelMesh, guardMesh, leftWing, rightWing, coreGem, coreGemBack, bladeMesh, fullerMesh);
+  disposables.push(
+    bladeMat,
+    guardMat,
+    gripMat,
+    gemMat,
+    gripGeo,
+    pommelGeo,
+    guardGeo,
+    wingGeo,
+    coreGemGeo,
+    bladeGeo,
+    fullerGeo
+  );
+
+  return group;
+}
+
+/**
+ * Procedural multi-part 3D Mock-Exam Shield (off-hand / left forearm attachment).
+ * Authored with outer heraldic face pointing toward +Z and top toward +Y.
+ */
+function buildOffhandShieldNode(
+  variant: string,
+  accentHex: string,
+  secondaryHex: string | undefined,
+  finish: CharacterCatalogItem['materialFinish'] | undefined,
+  disposables: Array<{ dispose: () => void }>
+): THREE.Group | null {
+  if (!variant || variant === 'none') return null;
+
+  const group = new THREE.Group();
+  const bodyCol = new THREE.Color(accentHex || '#059669');
+  const rimCol = new THREE.Color(secondaryHex || '#FDE68A');
+  const isHighRarity =
+    variant === 'shield-emerald' ||
+    variant === 'shield-raven' ||
+    variant === 'shield-aegis' ||
+    finish === 'celestial' ||
+    finish === 'runic' ||
+    finish === 'crystal';
+
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: bodyCol,
+    roughness: finish === 'crystal' || finish === 'celestial' ? 0.22 : 0.34,
+    metalness: 0.62,
+    emissive: isHighRarity ? bodyCol : new THREE.Color('#000000'),
+    emissiveIntensity: variant === 'shield-aegis' ? 0.28 : isHighRarity ? 0.14 : 0,
+  });
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: rimCol,
+    roughness: 0.24,
+    metalness: 0.84,
+    emissive: variant === 'shield-aegis' || variant === 'shield-raven' ? rimCol : new THREE.Color('#000000'),
+    emissiveIntensity: variant === 'shield-aegis' ? 0.3 : variant === 'shield-raven' ? 0.15 : 0,
+  });
+  const strapMat = new THREE.MeshStandardMaterial({
+    color: '#292524',
+    roughness: 0.82,
+    metalness: 0.08,
+  });
+
+  // Heraldic kite/aegis outer rim shape
+  const makeShieldShape = (scale: number) => {
+    const s = new THREE.Shape();
+    s.moveTo(0, 0.21 * scale);
+    s.lineTo(0.145 * scale, 0.155 * scale);
+    s.quadraticCurveTo(0.155 * scale, -0.02 * scale, 0.105 * scale, -0.115 * scale);
+    s.quadraticCurveTo(0.055 * scale, -0.185 * scale, 0, -0.23 * scale);
+    s.quadraticCurveTo(-0.055 * scale, -0.185 * scale, -0.105 * scale, -0.115 * scale);
+    s.quadraticCurveTo(-0.155 * scale, -0.02 * scale, -0.145 * scale, 0.155 * scale);
+    s.closePath();
+    return s;
+  };
+
+  // Outer metallic rim plate
+  const rimGeo = new THREE.ExtrudeGeometry(makeShieldShape(1.0), {
+    depth: 0.018,
+    bevelEnabled: true,
+    bevelThickness: 0.008,
+    bevelSize: 0.006,
+    bevelSegments: 2,
+  });
+  rimGeo.translate(0, 0, -0.009);
+  const rimMesh = new THREE.Mesh(rimGeo, rimMat);
+
+  // Inner heraldic body inset
+  const bodyGeo = new THREE.ExtrudeGeometry(makeShieldShape(0.86), {
+    depth: 0.022,
+    bevelEnabled: true,
+    bevelThickness: 0.006,
+    bevelSize: 0.004,
+    bevelSegments: 2,
+  });
+  bodyGeo.translate(0, 0, -0.006);
+  const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+
+  // Center boss emblem
+  const bossGeo =
+    variant === 'shield-aegis'
+      ? new THREE.OctahedronGeometry(0.052, 0)
+      : new THREE.CylinderGeometry(0.042, 0.052, 0.022, 6);
+  const bossMesh = new THREE.Mesh(bossGeo, rimMat);
+  if (variant !== 'shield-aegis') {
+    bossMesh.rotation.x = Math.PI / 2;
+  } else {
+    bossMesh.scale.set(1.0, 1.35, 0.45);
+  }
+  bossMesh.position.set(0, 0.01, 0.024);
+
+  // Subtle vertical heraldic ridge bar
+  const ridgeGeo = new THREE.BoxGeometry(0.014, 0.28, 0.012);
+  const ridgeMesh = new THREE.Mesh(ridgeGeo, rimMat);
+  ridgeMesh.position.set(0, -0.005, 0.019);
+
+  // Inner forearm leather strap loop on rear (-Z)
+  const strapGeo = new THREE.TorusGeometry(0.046, 0.009, 8, 16);
+  const strapMesh = new THREE.Mesh(strapGeo, strapMat);
+  strapMesh.rotation.y = Math.PI / 2;
+  strapMesh.position.set(0, 0, -0.032);
+
+  group.add(rimMesh, bodyMesh, ridgeMesh, bossMesh, strapMesh);
+  disposables.push(bodyMat, rimMat, strapMat, rimGeo, bodyGeo, bossGeo, ridgeGeo, strapGeo);
+
+  return group;
+}
+
 function buildCapeAttachment(
   variant: string,
   accentHex: string,
@@ -2973,6 +3219,56 @@ export async function loadRiggedHero(
   // 6. GROUNDING PEDESTAL HALO OR STUDY ROOM DESK SCENE
   const frameColors = FRAME_COLOR_MAP[appearance.frameId] || FRAME_COLOR_MAP['frame-obsidian'];
   const studyRoomMode = Boolean(options?.studyRoomMode);
+
+  // 5B. QUESTION SWORD (Right hand) & MOCK-EXAM SHIELD (Left forearm) — skipped in seated studyRoomMode
+  if (!studyRoomMode) {
+    const weaponItem = appearance.weaponId
+      ? resolveCatalogItem(catalog, appearance.weaponId, 'weapon')
+      : undefined;
+    const swordNode = buildWeaponSwordNode(
+      weaponItem?.visualVariant || 'none',
+      weaponItem?.accentColor || '#CBD5E1',
+      weaponItem?.secondaryColor,
+      weaponItem?.materialFinish,
+      disposables
+    );
+    const swordBone = bonesByName['hand_r'] || bonesByName['lowerarm_r'];
+    if (swordNode && swordBone) {
+      const handPos = new THREE.Vector3();
+      swordBone.getWorldPosition(handPos);
+      // Heroic ready-at-side angle: blade extends forward-outward-downward, never crossing chest or face
+      swordNode.rotation.set(Math.PI * 0.68, -0.18, 0.24);
+      attachWorldObjectToBone(
+        swordBone,
+        new THREE.Vector3(handPos.x - 0.025, handPos.y - 0.015, handPos.z + 0.025),
+        swordNode
+      );
+    }
+
+    const shieldItem = appearance.shieldId
+      ? resolveCatalogItem(catalog, appearance.shieldId, 'shield')
+      : undefined;
+    const shieldNode = buildOffhandShieldNode(
+      shieldItem?.visualVariant || 'none',
+      shieldItem?.accentColor || '#059669',
+      shieldItem?.secondaryColor,
+      shieldItem?.materialFinish,
+      disposables
+    );
+    const shieldBone = bonesByName['lowerarm_l'] || bonesByName['hand_l'];
+    if (shieldNode && shieldBone) {
+      const armPos = new THREE.Vector3();
+      shieldBone.getWorldPosition(armPos);
+      // Angled cleanly outward & slightly forward along left forearm
+      shieldNode.rotation.set(0.08, Math.PI * 0.36, -0.06);
+      attachWorldObjectToBone(
+        shieldBone,
+        new THREE.Vector3(armPos.x + 0.072, armPos.y - 0.015, armPos.z + 0.032),
+        shieldNode
+      );
+    }
+  }
+
   let studyScene: StudyRoomSceneHandles | null = null;
   let haloMesh: THREE.Mesh | null = null;
 

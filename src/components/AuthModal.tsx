@@ -22,6 +22,7 @@ import {
   Sparkles,
   Package,
   MapPin,
+  Gift,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
@@ -36,7 +37,13 @@ import {
   PaymentSettings,
   SubscriptionPlan,
   UserRole,
+  WelcomeCouponValidationResult,
 } from '../types';
+import {
+  getActiveStoredWelcomeCouponCode,
+  readLocalWelcomeWheelState,
+  writeLocalWelcomeWheelState,
+} from '../config/welcomeWheelConfig';
 import {
   calculateCommercialQuote,
   DEFAULT_COMMERCIAL_SERVICE_CATALOG,
@@ -67,6 +74,7 @@ interface AuthModalProps {
   onClose: () => void;
   initialMode?: 'login' | 'register';
   initialInviteCode?: string | null;
+  initialCouponCode?: string | null;
   preselectedPlan?: LandingPreselectedPlan | null;
   plans?: SubscriptionPlan[];
   onLoginSuccess: (user: any, role?: UserRole) => void;
@@ -78,6 +86,7 @@ export function AuthModal({
   onClose,
   initialMode = 'login',
   initialInviteCode = null,
+  initialCouponCode = null,
   preselectedPlan = null,
   plans: propPlans,
   onLoginSuccess,
@@ -129,6 +138,18 @@ export function AuthModal({
   const [wizardTutoringTier, setWizardTutoringTier] = useState<'none' | 'tutoring_4x50' | 'tutoring_8x50'>('none');
   const [wizardBillingTerm, setWizardBillingTerm] = useState<CommercialBillingTerm>('3m');
   const [wizardNote, setWizardNote] = useState('');
+  const [couponCodeInput, setCouponCodeInput] = useState('');
+  const [couponValidation, setCouponValidation] = useState<WelcomeCouponValidationResult | null>(
+    null
+  );
+  const [validatingCoupon, setValidatingCoupon] = useState(false);
+  const [appliedCouponSummary, setAppliedCouponSummary] = useState<{
+    code: string;
+    label: string;
+    discountTry: number;
+    originalSubtotalTry: number;
+    finalTotalTry: number;
+  } | null>(null);
   const [createdOrder, setCreatedOrder] = useState<PaymentRequest | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
@@ -199,6 +220,12 @@ export function AuthModal({
     setDemoGateRole(null);
     setDemoPasswordInput('');
     setDemoPasswordError(null);
+    setAppliedCouponSummary(null);
+    setCouponValidation(null);
+    const autoCoupon = (initialCouponCode || getActiveStoredWelcomeCouponCode() || '')
+      .trim()
+      .toUpperCase();
+    setCouponCodeInput(autoCoupon);
     if (preselectedPlan) {
       setRole(preselectedPlan.roleTarget);
       setPreselectedTerm(preselectedPlan.termMonths);
@@ -218,7 +245,7 @@ export function AuthModal({
       setRole('student');
       verifyInviteCode(initialInviteCode.trim().toUpperCase());
     }
-  }, [initialMode, isOpen, initialInviteCode, preselectedPlan]);
+  }, [initialMode, isOpen, initialInviteCode, initialCouponCode, preselectedPlan]);
 
   useEffect(() => {
     if (propPlans && propPlans.length > 0) {
@@ -299,8 +326,6 @@ export function AuthModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, pendingSessionUser]);
 
-  if (!isOpen) return null;
-
   const resolvedPreselectedPlan = preselectedPlan
     ? livePlans.find((p) => p.plan_key === preselectedPlan.planKey) || null
     : null;
@@ -329,6 +354,58 @@ export function AuthModal({
           billingTerm: wizardBillingTerm,
           examType,
         });
+
+  const activeOrderPlanId =
+    selectedPlanOption === 'landing_plan'
+      ? resolvedPreselectedPlan?.plan_key || ''
+      : selectedPlanOption !== 'free'
+      ? selectedPlanOption
+      : '';
+  const activeOrderSubtotalTry =
+    selectedPlanOption === 'landing_plan'
+      ? preselectedBreakdown?.totalPrice || 0
+      : wizardQuote?.finalTotalTry || 0;
+
+  useEffect(() => {
+    const cleanCode = couponCodeInput.trim().toUpperCase();
+    if (!isOpen || !cleanCode || !activeOrderPlanId || activeOrderSubtotalTry <= 0) {
+      setCouponValidation(null);
+      setValidatingCoupon(false);
+      return;
+    }
+    let cancelled = false;
+    setValidatingCoupon(true);
+    const timer = setTimeout(() => {
+      fetch('/api/coupons/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: cleanCode,
+          planId: activeOrderPlanId,
+          orderSubtotalTry: activeOrderSubtotalTry,
+        }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json: { ok?: boolean; validation?: WelcomeCouponValidationResult } | null) => {
+          if (!cancelled) {
+            setCouponValidation(json?.ok && json.validation ? json.validation : null);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setCouponValidation(null);
+        })
+        .finally(() => {
+          if (!cancelled) setValidatingCoupon(false);
+        });
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, couponCodeInput, activeOrderPlanId, activeOrderSubtotalTry]);
+
+  if (!isOpen) return null;
 
   const handleCopyText = (val: string, key: string) => {
     if (!val) return;
@@ -495,6 +572,56 @@ export function AuthModal({
                       shippingAddress: preselectedBoxAddress.trim() || undefined,
                     })
                   : wizardNote;
+
+              let redeemedCouponForOrder: {
+                code: string;
+                label: string;
+                discountTry: number;
+                originalSubtotalTry: number;
+                finalTotalTry: number;
+              } | null = null;
+              const cleanCoupon = couponCodeInput.trim().toUpperCase();
+              const preselectedSubtotalTry = Number(preselectedBreakdown.totalPrice || 0);
+              if (
+                cleanCoupon &&
+                couponValidation?.valid &&
+                data.session?.access_token &&
+                preselectedSubtotalTry > 0
+              ) {
+                try {
+                  const redeemResp = await fetch('/api/coupons/redeem', {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      Authorization: `Bearer ${data.session.access_token}`,
+                    },
+                    body: JSON.stringify({
+                      code: cleanCoupon,
+                      planId: resolvedPreselectedPlan.plan_key,
+                      orderSubtotalTry: preselectedSubtotalTry,
+                    }),
+                  });
+                  const redeemJson = (await redeemResp.json().catch(() => null)) as {
+                    ok?: boolean;
+                    validation?: WelcomeCouponValidationResult;
+                  } | null;
+                  if (redeemResp.ok && redeemJson?.ok && redeemJson.validation?.valid) {
+                    redeemedCouponForOrder = {
+                      code: redeemJson.validation.code,
+                      label: redeemJson.validation.label || 'Hoş Geldin İndirimi',
+                      discountTry: redeemJson.validation.discountTry,
+                      originalSubtotalTry: preselectedSubtotalTry,
+                      finalTotalTry: redeemJson.validation.finalTotalTry,
+                    };
+                    setAppliedCouponSummary(redeemedCouponForOrder);
+                    const prevLocal = readLocalWelcomeWheelState() || {};
+                    writeLocalWelcomeWheelState({ ...prevLocal, redeemed: true });
+                  }
+                } catch {
+                  // Continue without discount if coupon redemption failed
+                }
+              }
+
               const orderRes = await createHavalePaymentRequest({
                 userId: authUser.id,
                 userEmail: email.trim(),
@@ -503,6 +630,7 @@ export function AuthModal({
                 plan: resolvedPreselectedPlan,
                 termMonths: preselectedTerm,
                 userNote: composedNote,
+                appliedCoupon: redeemedCouponForOrder,
               });
               if (orderRes.ok && orderRes.request) {
                 setCreatedOrder(orderRes.request);
@@ -539,6 +667,10 @@ export function AuthModal({
             wizardQuote
           ) {
             if (hasSession) {
+              const validCouponToSend =
+                couponCodeInput.trim() && couponValidation?.valid
+                  ? couponCodeInput.trim().toUpperCase()
+                  : undefined;
               const orderRes = await createModularHavaleOrder({
                 userId: authUser.id,
                 userEmail: email.trim(),
@@ -549,9 +681,21 @@ export function AuthModal({
                 examType,
                 userNote: wizardNote,
                 catalog,
+                couponCode: validCouponToSend,
               });
               if (orderRes.ok && orderRes.request) {
                 setCreatedOrder(orderRes.request);
+                if (validCouponToSend && couponValidation?.valid) {
+                  setAppliedCouponSummary({
+                    code: couponValidation.code,
+                    label: couponValidation.label || 'Hoş Geldin İndirimi',
+                    discountTry: couponValidation.discountTry,
+                    originalSubtotalTry: wizardQuote.finalTotalTry,
+                    finalTotalTry: orderRes.request.amount,
+                  });
+                  const prevLocal = readLocalWelcomeWheelState() || {};
+                  writeLocalWelcomeWheelState({ ...prevLocal, redeemed: true });
+                }
               } else if (!orderRes.ok) {
                 setInfoMsg(
                   `Hesabınız oluşturuldu ancak sipariş kaydı başlatılamadı (${orderRes.error}). Panele girip Paketlerim üzerinden Havale/EFT talebi oluşturabilirsiniz.`
@@ -795,11 +939,29 @@ export function AuthModal({
                   <span>Hesabınız Oluşturuldu</span>
                 </div>
                 {createdOrder ? (
-                  <p className="text-[#111827] leading-relaxed">
-                    <strong>{createdOrder.reference_code}</strong> referans kodlu{' '}
-                    <strong>{formatPlanPrice(createdOrder.amount)}</strong> tutarındaki Havale/EFT
-                    talebiniz kaydedildi. Paketiniz dekont onayı sonrası aktifleşecektir.
-                  </p>
+                  <div className="space-y-1.5">
+                    <p className="text-[#111827] leading-relaxed">
+                      <strong>{createdOrder.reference_code}</strong> referans kodlu{' '}
+                      <strong>{formatPlanPrice(createdOrder.amount)}</strong> tutarındaki Havale/EFT
+                      talebiniz kaydedildi. Paketiniz dekont onayı sonrası aktifleşecektir.
+                    </p>
+                    {appliedCouponSummary && (
+                      <div className="p-2.5 rounded-xl bg-white border border-emerald-200 text-[11px] space-y-0.5 tabular-nums">
+                        <div className="flex justify-between text-slate-600">
+                          <span>Ara Toplam</span>
+                          <span>{formatPlanPrice(appliedCouponSummary.originalSubtotalTry)}</span>
+                        </div>
+                        <div className="flex justify-between font-bold text-[#0F766E]">
+                          <span>Hoş Geldin Kuponu ({appliedCouponSummary.code})</span>
+                          <span>-{formatPlanPrice(appliedCouponSummary.discountTry)}</span>
+                        </div>
+                        <div className="flex justify-between font-extrabold text-[#111827] pt-1 border-t border-slate-100">
+                          <span>Ödenecek Net Tutar</span>
+                          <span>{formatPlanPrice(createdOrder.amount)}</span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 ) : (
                   <p className="text-[#111827] leading-relaxed">
                     Seçtiğiniz paket bilgileri kaydedildi. Paneldeki{' '}
@@ -1049,18 +1211,28 @@ export function AuthModal({
                       </div>
                     )}
 
-                    <div className="p-2.5 rounded-xl bg-white border border-[#99F6E4] flex items-center justify-between">
-                      <div>
-                        <div className="font-bold text-[#111827]">
-                          {BILLING_TERM_META[preselectedTerm].label}
+                    <div className="p-2.5 rounded-xl bg-white border border-[#99F6E4] space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="font-bold text-[#111827]">
+                            {BILLING_TERM_META[preselectedTerm].label}
+                          </div>
+                          <div className="text-[10px] text-[#0F766E] font-semibold tabular-nums">
+                            ≈ {formatPlanPrice(preselectedBreakdown.monthlyEquivalent)} / ay
+                          </div>
                         </div>
-                        <div className="text-[10px] text-[#0F766E] font-semibold tabular-nums">
-                          ≈ {formatPlanPrice(preselectedBreakdown.monthlyEquivalent)} / ay
+                        <div className="font-extrabold text-sm text-[#0F766E] tabular-nums">
+                          {couponValidation?.valid
+                            ? formatPlanPrice(couponValidation.finalTotalTry)
+                            : formatPlanPrice(preselectedBreakdown.totalPrice)}
                         </div>
                       </div>
-                      <div className="font-extrabold text-sm text-[#0F766E] tabular-nums">
-                        {formatPlanPrice(preselectedBreakdown.totalPrice)}
-                      </div>
+                      {couponValidation?.valid && (
+                        <div className="flex items-center justify-between text-[11px] font-bold text-emerald-700 pt-1 border-t border-emerald-100 tabular-nums">
+                          <span>Hoş Geldin İndirimi ({couponValidation.code})</span>
+                          <span>-{formatPlanPrice(couponValidation.discountTry)}</span>
+                        </div>
+                      )}
                     </div>
 
                     <input
@@ -1140,21 +1312,31 @@ export function AuthModal({
                     </div>
 
                     {wizardQuote && (
-                      <div className="p-2.5 rounded-xl bg-white border border-[#99F6E4] flex items-center justify-between">
-                        <div>
-                          <div className="font-bold text-[#111827]">
-                            {wizardQuote.billingTermLabel}
+                      <div className="p-2.5 rounded-xl bg-white border border-[#99F6E4] space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="font-bold text-[#111827]">
+                              {wizardQuote.billingTermLabel}
+                            </div>
+                            <div className="text-[10px] text-[#6B7280]">
+                              Aylık {formatPlanPrice(wizardQuote.monthlyTotalTry)}
+                              {wizardQuote.totalTutoringCredits > 0
+                                ? ` · +${wizardQuote.totalTutoringCredits} ders`
+                                : ''}
+                            </div>
                           </div>
-                          <div className="text-[10px] text-[#6B7280]">
-                            Aylık {formatPlanPrice(wizardQuote.monthlyTotalTry)}
-                            {wizardQuote.totalTutoringCredits > 0
-                              ? ` · +${wizardQuote.totalTutoringCredits} ders`
-                              : ''}
+                          <div className="font-extrabold text-sm text-[#0F766E] tabular-nums">
+                            {couponValidation?.valid
+                              ? formatPlanPrice(couponValidation.finalTotalTry)
+                              : formatPlanPrice(wizardQuote.finalTotalTry)}
                           </div>
                         </div>
-                        <div className="font-extrabold text-sm text-[#0F766E] tabular-nums">
-                          {formatPlanPrice(wizardQuote.finalTotalTry)}
-                        </div>
+                        {couponValidation?.valid && (
+                          <div className="flex items-center justify-between text-[11px] font-bold text-emerald-700 pt-1 border-t border-emerald-100 tabular-nums">
+                            <span>Hoş Geldin İndirimi ({couponValidation.code})</span>
+                            <span>-{formatPlanPrice(couponValidation.discountTry)}</span>
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -1165,6 +1347,51 @@ export function AuthModal({
                       placeholder="İsteğe bağlı ödeme notu..."
                       className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-xs"
                     />
+                  </div>
+                )}
+
+                {/* Welcome Wheel Coupon Input & Server Validation (Paid Plans) */}
+                {selectedPlanOption !== 'free' && (
+                  <div className="p-3 rounded-xl bg-white border border-[#E5E7EB] space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-[#111827] inline-flex items-center gap-1.5">
+                        <Gift className="w-3.5 h-3.5 text-[#0F766E]" />
+                        Hoş Geldin Kupon Kodu
+                      </span>
+                      {couponCodeInput && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCouponCodeInput('');
+                            setCouponValidation(null);
+                          }}
+                          className="text-[11px] font-semibold text-slate-500 hover:text-slate-700"
+                        >
+                          Temizle
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={couponCodeInput}
+                      onChange={(e) => setCouponCodeInput(e.target.value.toUpperCase())}
+                      placeholder="Örn: MHF-HG-XXXXXX"
+                      className="w-full rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] focus:bg-white focus:border-[#0F766E] focus:outline-none px-3 py-2 text-xs font-mono font-bold text-[#111827]"
+                    />
+                    {validatingCoupon && (
+                      <div className="text-[11px] text-[#6B7280]">Kupon sunucuda doğrulanıyor...</div>
+                    )}
+                    {!validatingCoupon && couponValidation?.valid && (
+                      <div className="p-2 rounded-lg bg-[#F0FDFA] border border-[#99F6E4] text-[11px] font-bold text-[#0F766E] flex items-center justify-between gap-2">
+                        <span>{couponValidation.label || 'Hoş Geldin İndirimi'} uygulandı</span>
+                        <span className="tabular-nums">-{formatPlanPrice(couponValidation.discountTry)}</span>
+                      </div>
+                    )}
+                    {!validatingCoupon && couponCodeInput.trim() && couponValidation && !couponValidation.valid && (
+                      <div className="text-[11px] font-medium text-[#DC2626]">
+                        {couponValidation.error || 'Kupon bu paket için geçerli değil.'}
+                      </div>
+                    )}
                   </div>
                 )}
 

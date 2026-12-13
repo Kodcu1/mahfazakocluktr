@@ -66,6 +66,8 @@ const SLOT_EQUIP_KEY_MAP: Record<CharacterSlotType, keyof ReturnType<typeof crea
   outfit: 'outfitId',
   cape: 'capeId',
   armor: 'armorId',
+  weapon: 'weaponId',
+  shield: 'shieldId',
   shoes: 'shoesId',
   accessory: 'accessoryId',
   companion: 'companionId',

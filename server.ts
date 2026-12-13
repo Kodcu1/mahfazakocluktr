@@ -22,13 +22,29 @@ import {
   DEFAULT_SUBSCRIPTION_PLANS,
   mergeWithCanonicalPlans,
 } from './src/services/featureGate.ts';
+import {
+  DEFAULT_WELCOME_WHEEL_CAMPAIGN,
+  DEFAULT_WELCOME_WHEEL_FUNNEL,
+  embedWelcomeCouponInNote,
+  evaluateWelcomeCouponDiscount,
+  isWelcomeCampaignActiveNow,
+  normalizeWelcomeWheelCampaign,
+  selectSpinSegment,
+  WELCOME_WHEEL_CAMPAIGN_CFG_TITLE,
+  WELCOME_WHEEL_COUPONS_CFG_TITLE,
+  WELCOME_WHEEL_FUNNEL_CFG_TITLE,
+} from './src/config/welcomeWheelConfig.ts';
 import type {
+  CharacterCatalogItem,
   CommercialAddonId,
   CommercialBasePlanId,
   CommercialBillingTerm,
   CommercialServiceCatalog,
   ExamType,
   SubscriptionPlan,
+  WelcomeCouponRecord,
+  WelcomeWheelCampaign,
+  WelcomeWheelFunnelStats,
 } from './src/types.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -1903,6 +1919,7 @@ async function startServer() {
       : 'YKS') as ExamType;
     const userName = sanitizeText(body.userName, 120) || auth.email;
     const cleanNote = sanitizeText(body.userNote, 500);
+    const incomingCouponCode = sanitizeText(body.couponCode, 40).toUpperCase();
 
     const catalog = await fetchServerCommercialCatalog(auth.token);
     const quote = calculateCommercialQuote({
@@ -1917,12 +1934,51 @@ async function startServer() {
       return res.status(400).json({ ok: false, error: 'Geçersiz sipariş tutarı.' });
     }
 
+    let appliedCouponSnapshot: {
+      code: string;
+      label: string;
+      discountTry: number;
+      originalSubtotalTry: number;
+      finalTotalTry: number;
+    } | null = null;
+    let effectiveFinalTotalTry = quote.finalTotalTry;
+
+    if (incomingCouponCode) {
+      const redeemResult = await redeemWelcomeCouponServer({
+        code: incomingCouponCode,
+        planId: basePlanId,
+        orderSubtotalTry: quote.finalTotalTry,
+        userId: auth.userId,
+        userEmail: auth.email,
+        bearerToken: auth.token,
+      });
+      if (!redeemResult.ok || !redeemResult.validation?.valid) {
+        return res.status(400).json({
+          ok: false,
+          error: redeemResult.error || redeemResult.validation?.error || 'Kupon kodu doğrulanamadı.',
+        });
+      }
+      effectiveFinalTotalTry = redeemResult.validation.finalTotalTry;
+      appliedCouponSnapshot = {
+        code: redeemResult.validation.code,
+        label: redeemResult.validation.label || 'Hoş Geldin İndirimi',
+        discountTry: redeemResult.validation.discountTry,
+        originalSubtotalTry: quote.finalTotalTry,
+        finalTotalTry: effectiveFinalTotalTry,
+      };
+    }
+
     const referenceCode = `MHF-${Date.now().toString(36).toUpperCase().slice(-5)}-${crypto
       .randomBytes(2)
       .toString('hex')
       .toUpperCase()}`;
 
     const dbBillingPeriod = mapCommercialTermToDbBillingPeriod(quote.billingTerm, quote.monthsCount);
+    let finalUserNote = embedOrderSnapshotInUserNote(cleanNote, quote.pricingSnapshotJson);
+    if (appliedCouponSnapshot) {
+      finalUserNote = embedWelcomeCouponInNote(finalUserNote, appliedCouponSnapshot);
+    }
+
     const insertBody = {
       user_id: auth.userId,
       user_email: auth.email,
@@ -1932,11 +1988,11 @@ async function startServer() {
       plan_name_snapshot: `${quote.summaryLabel} (${quote.billingTermLabel})`,
       billing_period: dbBillingPeriod,
       duration_months: quote.monthsCount,
-      amount: quote.finalTotalTry,
+      amount: effectiveFinalTotalTry,
       currency: 'TRY',
       reference_code: referenceCode,
       status: 'awaiting_payment',
-      user_note: embedOrderSnapshotInUserNote(cleanNote, quote.pricingSnapshotJson),
+      user_note: finalUserNote,
     };
 
     const { url, anonKey } = getSupabasePublicConfig();
@@ -1961,7 +2017,11 @@ async function startServer() {
       const created = (await insResp.json()) as unknown[];
       return res.json({
         ok: true,
-        quote,
+        quote: {
+          ...quote,
+          finalTotalTry: effectiveFinalTotalTry,
+        },
+        appliedCoupon: appliedCouponSnapshot,
         request: Array.isArray(created) ? created[0] : created,
       });
     } catch (err: unknown) {
@@ -1970,6 +2030,726 @@ async function startServer() {
         error: err instanceof Error ? err.message : 'Havale/EFT siparişi oluşturulamadı.',
       });
     }
+  });
+
+  // ==========================================================================
+  // LIVE EQUIPMENT MANAGEMENT (SWORDS & SHIELDS) — SUPER ADMIN SYNC
+  // ==========================================================================
+
+  let serverEquipmentCache: {
+    items: CharacterCatalogItem[];
+    deletedEquipmentIds: string[];
+    manualEquipmentGrants: Record<string, string[]>;
+    updatedAt: string;
+  } = {
+    items: [],
+    deletedEquipmentIds: [],
+    manualEquipmentGrants: {},
+    updatedAt: new Date().toISOString(),
+  };
+
+  app.get('/api/equipment/catalog', async (req: Request, res: Response) => {
+    const authHeader = String(req.headers.authorization || '');
+    let requesterUserId: string | null = null;
+    let isSuperAdmin = false;
+    if (authHeader.startsWith('Bearer ')) {
+      const auth = await verifySupabaseBearerUser(req);
+      if (auth.ok) {
+        requesterUserId = auth.userId;
+        isSuperAdmin = auth.email === 'mahfaza.co@gmail.com' && auth.confirmed;
+      }
+    }
+
+    const scopedGrants: Record<string, string[]> = {};
+    if (isSuperAdmin) {
+      Object.assign(scopedGrants, serverEquipmentCache.manualEquipmentGrants);
+    } else if (requesterUserId && serverEquipmentCache.manualEquipmentGrants[requesterUserId]) {
+      scopedGrants[requesterUserId] = serverEquipmentCache.manualEquipmentGrants[requesterUserId];
+    }
+
+    return res.json({
+      ok: true,
+      items: serverEquipmentCache.items,
+      deletedEquipmentIds: serverEquipmentCache.deletedEquipmentIds,
+      manualEquipmentGrants: scopedGrants,
+      updatedAt: serverEquipmentCache.updatedAt,
+    });
+  });
+
+  app.put('/api/equipment/catalog', async (req: Request, res: Response) => {
+    const auth = await verifySupabaseBearerUser(req);
+    if (!auth.ok) {
+      return res.status(401).json({ ok: false, error: auth.error });
+    }
+    if (auth.email !== 'mahfaza.co@gmail.com' || !auth.confirmed) {
+      return res.status(403).json({
+        ok: false,
+        error: 'Kılıç & Kalkan kataloğunu yalnızca doğrulanmış Süper Yönetici güncelleyebilir.',
+      });
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const incomingItems = Array.isArray(body.items) ? (body.items as CharacterCatalogItem[]) : [];
+    const sanitizedItems = incomingItems
+      .filter((it) => it && typeof it.id === 'string' && (it.slot === 'weapon' || it.slot === 'shield'))
+      .map((it) => ({
+        ...it,
+        id: sanitizeText(it.id, 64),
+        name: sanitizeText(it.name, 80) || it.id,
+        description: sanitizeText(it.description, 260),
+        milestoneTarget:
+          typeof it.milestoneTarget === 'number' && Number.isFinite(it.milestoneTarget)
+            ? Math.max(0, Math.round(it.milestoneTarget))
+            : it.milestoneTarget,
+        active: it.active !== false,
+      }));
+
+    const deletedEquipmentIds = Array.isArray(body.deletedEquipmentIds)
+      ? Array.from(
+          new Set(
+            body.deletedEquipmentIds
+              .map((id) => sanitizeText(id, 64))
+              .filter((id) => id && id !== 'weapon-none' && id !== 'shield-none')
+          )
+        )
+      : serverEquipmentCache.deletedEquipmentIds;
+
+    const manualEquipmentGrants: Record<string, string[]> = {};
+    if (body.manualEquipmentGrants && typeof body.manualEquipmentGrants === 'object') {
+      for (const [uid, list] of Object.entries(
+        body.manualEquipmentGrants as Record<string, unknown>
+      )) {
+        if (uid && Array.isArray(list)) {
+          const clean = Array.from(
+            new Set(list.map((x) => sanitizeText(x, 64)).filter(Boolean))
+          );
+          if (clean.length > 0) {
+            manualEquipmentGrants[sanitizeText(uid, 64)] = clean;
+          }
+        }
+      }
+    } else {
+      Object.assign(manualEquipmentGrants, serverEquipmentCache.manualEquipmentGrants);
+    }
+
+    serverEquipmentCache = {
+      items: sanitizedItems,
+      deletedEquipmentIds,
+      manualEquipmentGrants,
+      updatedAt: new Date().toISOString(),
+    };
+
+    return res.json({
+      ok: true,
+      ...serverEquipmentCache,
+    });
+  });
+
+  // ==========================================================================
+  // FIRST-VISIT WELCOME WHEEL & SERVER-VALIDATED COUPON ENGINE
+  // ==========================================================================
+
+  let serverWelcomeCampaign: WelcomeWheelCampaign = normalizeWelcomeWheelCampaign(
+    DEFAULT_WELCOME_WHEEL_CAMPAIGN
+  );
+  let serverWelcomeFunnel: WelcomeWheelFunnelStats = { ...DEFAULT_WELCOME_WHEEL_FUNNEL };
+  const serverCouponStore = new Map<string, WelcomeCouponRecord>();
+  const redeemedUserIdsSet = new Set<string>();
+  const redeemingCouponLock = new Set<string>();
+  const wheelRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+  const checkWheelRateLimit = (key: string, maxRequests: number, windowMs: number): boolean => {
+    const now = Date.now();
+    const bucket = wheelRateBuckets.get(key);
+    if (!bucket || now > bucket.resetAt) {
+      wheelRateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+      return true;
+    }
+    if (bucket.count >= maxRequests) return false;
+    bucket.count += 1;
+    return true;
+  };
+
+  const getClientIpHash = (req: Request): string => {
+    const rawIp =
+      String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown')
+        .split(',')[0]
+        .trim();
+    return crypto.createHash('sha256').update(`mhf_wheel_${rawIp}`).digest('hex').slice(0, 16);
+  };
+
+  const loadWelcomeConfigFromSupabase = async (bearerToken?: string): Promise<void> => {
+    const { url, anonKey } = getSupabasePublicConfig();
+    if (!url || !anonKey) return;
+    const headers: Record<string, string> = { apikey: anonKey };
+    if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`;
+    try {
+      const [campResp, funnelResp] = await Promise.all([
+        fetch(
+          `${url}/rest/v1/system_announcements?title=eq.${encodeURIComponent(
+            WELCOME_WHEEL_CAMPAIGN_CFG_TITLE
+          )}&order=created_at.desc&limit=1&select=body`,
+          { headers }
+        ),
+        fetch(
+          `${url}/rest/v1/system_announcements?title=eq.${encodeURIComponent(
+            WELCOME_WHEEL_FUNNEL_CFG_TITLE
+          )}&order=created_at.desc&limit=1&select=body`,
+          { headers }
+        ),
+      ]);
+      if (campResp.ok) {
+        const rows = (await campResp.json()) as Array<{ body?: string }>;
+        if (rows?.[0]?.body) {
+          const parsed = JSON.parse(rows[0].body) as Partial<WelcomeWheelCampaign>;
+          serverWelcomeCampaign = normalizeWelcomeWheelCampaign(parsed);
+        }
+      }
+      if (funnelResp.ok) {
+        const rows = (await funnelResp.json()) as Array<{ body?: string }>;
+        if (rows?.[0]?.body) {
+          const parsed = JSON.parse(rows[0].body) as Partial<WelcomeWheelFunnelStats>;
+          serverWelcomeFunnel = {
+            impressions: Math.max(serverWelcomeFunnel.impressions, Number(parsed.impressions) || 0),
+            spins: Math.max(serverWelcomeFunnel.spins, Number(parsed.spins) || 0),
+            couponsIssued: Math.max(
+              serverWelcomeFunnel.couponsIssued,
+              Number(parsed.couponsIssued) || 0
+            ),
+            registrationConversions: Math.max(
+              serverWelcomeFunnel.registrationConversions,
+              Number(parsed.registrationConversions) || 0
+            ),
+            updatedAt: parsed.updatedAt || serverWelcomeFunnel.updatedAt,
+          };
+        }
+      }
+    } catch {
+      // keep in-memory cache
+    }
+  };
+
+  const persistSystemAnnouncementJson = async (
+    title: string,
+    payload: unknown,
+    auth: { token: string; userId: string }
+  ): Promise<boolean> => {
+    const { url, anonKey } = getSupabasePublicConfig();
+    if (!url || !anonKey) return false;
+    try {
+      const selResp = await fetch(
+        `${url}/rest/v1/system_announcements?title=eq.${encodeURIComponent(
+          title
+        )}&order=created_at.desc&limit=1&select=id`,
+        {
+          headers: {
+            apikey: anonKey,
+            Authorization: `Bearer ${auth.token}`,
+          },
+        }
+      );
+      const existingRows = selResp.ok ? ((await selResp.json()) as Array<{ id?: string }>) : [];
+      const existingId = existingRows?.[0]?.id;
+      const bodyPayload = {
+        title,
+        body: JSON.stringify(payload),
+        audience: 'all',
+        target_user_id: null,
+        priority: 'info',
+        sent_by: auth.userId,
+        sent_by_name: 'Süper Yönetici',
+        created_at: new Date().toISOString(),
+      };
+      const writeResp = await fetch(
+        existingId
+          ? `${url}/rest/v1/system_announcements?id=eq.${encodeURIComponent(existingId)}`
+          : `${url}/rest/v1/system_announcements`,
+        {
+          method: existingId ? 'PATCH' : 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: anonKey,
+            Authorization: `Bearer ${auth.token}`,
+            Prefer: 'return=representation',
+          },
+          body: JSON.stringify(bodyPayload),
+        }
+      );
+      return writeResp.ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const generateUniqueCouponCode = (): string => {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const bytes = crypto.randomBytes(6);
+      let suffix = '';
+      for (let i = 0; i < 6; i++) {
+        suffix += alphabet[bytes[i] % alphabet.length];
+      }
+      const code = `MHF-HG-${suffix}`;
+      if (!serverCouponStore.has(code)) return code;
+    }
+    return `MHF-HG-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+  };
+
+  const sanitizePublicCampaign = (c: WelcomeWheelCampaign) => ({
+    id: c.id,
+    enabled: c.enabled,
+    status: c.status,
+    mode: c.mode === 'weighted' && c.legalClearanceConfirmed ? 'weighted' : 'deterministic',
+    title: c.title,
+    subtitle: c.subtitle,
+    disclosureText: c.disclosureText,
+    displayDelaySeconds: c.displayDelaySeconds,
+    startsAt: c.startsAt,
+    endsAt: c.endsAt,
+    defaultValidityHours: c.defaultValidityHours,
+    defaultMaxDiscountCapTry: c.defaultMaxDiscountCapTry,
+    segments: c.segments
+      .filter((s) => s.active)
+      .map((s) => ({
+        id: s.id,
+        label: s.label,
+        shortLabel: s.shortLabel,
+        description: s.description,
+        discountType: s.discountType,
+        discountValue: s.discountValue,
+        minOrderTry: s.minOrderTry,
+        maxDiscountCapTry: s.maxDiscountCapTry,
+        eligiblePlans: s.eligiblePlans,
+        excludedPlans: s.excludedPlans,
+        validityHours: s.validityHours,
+        color: s.color,
+        textColor: s.textColor,
+        isDeterministicDefault: s.isDeterministicDefault,
+        sortOrder: s.sortOrder,
+      })),
+  });
+
+  async function redeemWelcomeCouponServer(params: {
+    code: string;
+    planId: string;
+    orderSubtotalTry: number;
+    userId: string;
+    userEmail: string;
+    orderId?: string;
+    bearerToken?: string;
+  }): Promise<{
+    ok: boolean;
+    validation?: ReturnType<typeof evaluateWelcomeCouponDiscount>;
+    coupon?: WelcomeCouponRecord;
+    error?: string;
+  }> {
+    const cleanCode = params.code.trim().toUpperCase();
+    if (!cleanCode) {
+      return { ok: false, error: 'Kupon kodu boş olamaz.' };
+    }
+    if (redeemingCouponLock.has(cleanCode) || redeemingCouponLock.has(`u:${params.userId}`)) {
+      return { ok: false, error: 'Kupon doğrulama işlemi sürüyor, lütfen tekrar deneyin.' };
+    }
+
+    redeemingCouponLock.add(cleanCode);
+    redeemingCouponLock.add(`u:${params.userId}`);
+    try {
+      const coupon = serverCouponStore.get(cleanCode);
+      if (!coupon) {
+        return {
+          ok: false,
+          error: 'Kupon kodu bulunamadı veya geçersiz. Lütfen kodu kontrol edin.',
+        };
+      }
+      const alreadyRedeemedByUser = redeemedUserIdsSet.has(params.userId);
+      const validation = evaluateWelcomeCouponDiscount({
+        coupon,
+        planId: params.planId,
+        orderSubtotalTry: params.orderSubtotalTry,
+        alreadyRedeemedByUser,
+      });
+      if (!validation.valid) {
+        return {
+          ok: false,
+          validation,
+          error: validation.error || 'Kupon kodu bu sipariş için geçerli değil.',
+        };
+      }
+
+      // Optional Supabase atomic RPC if migration has been executed
+      const { url, anonKey } = getSupabasePublicConfig();
+      if (url && anonKey && params.bearerToken) {
+        try {
+          await fetch(`${url}/rest/v1/rpc/redeem_coupon_atomic`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              apikey: anonKey,
+              Authorization: `Bearer ${params.bearerToken}`,
+            },
+            body: JSON.stringify({
+              p_code: cleanCode,
+              p_user_id: params.userId,
+              p_plan_id: params.planId,
+              p_discount_try: validation.discountTry,
+              p_order_id: params.orderId || null,
+            }),
+          });
+        } catch {
+          // Graceful fallback when migration SQL has not yet been executed
+        }
+      }
+
+      coupon.status = 'redeemed';
+      coupon.redeemedByUserId = params.userId;
+      coupon.redeemedByEmail = params.userEmail;
+      coupon.redeemedAt = new Date().toISOString();
+      coupon.redeemedPlanId = params.planId;
+      coupon.redeemedOrderId = params.orderId || null;
+      coupon.redeemedDiscountTry = validation.discountTry;
+      serverCouponStore.set(cleanCode, coupon);
+      redeemedUserIdsSet.add(params.userId);
+      serverWelcomeFunnel = {
+        ...serverWelcomeFunnel,
+        registrationConversions: serverWelcomeFunnel.registrationConversions + 1,
+        updatedAt: new Date().toISOString(),
+      };
+
+      return { ok: true, validation, coupon };
+    } finally {
+      redeemingCouponLock.delete(cleanCode);
+      redeemingCouponLock.delete(`u:${params.userId}`);
+    }
+  };
+
+  app.get('/api/welcome-wheel/public', async (_req: Request, res: Response) => {
+    await loadWelcomeConfigFromSupabase();
+    const active = isWelcomeCampaignActiveNow(serverWelcomeCampaign);
+    if (!active) {
+      return res.json({ ok: true, active: false });
+    }
+    return res.json({
+      ok: true,
+      active: true,
+      campaign: sanitizePublicCampaign(serverWelcomeCampaign),
+    });
+  });
+
+  app.post('/api/welcome-wheel/track', (req: Request, res: Response) => {
+    const ipHash = getClientIpHash(req);
+    if (!checkWheelRateLimit(`track:${ipHash}`, 20, 60_000)) {
+      return res.status(429).json({ ok: false, error: 'Çok fazla istek.' });
+    }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const event = sanitizeText(body.event, 32);
+    if (event === 'impression') {
+      serverWelcomeFunnel = {
+        ...serverWelcomeFunnel,
+        impressions: serverWelcomeFunnel.impressions + 1,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    return res.json({ ok: true });
+  });
+
+  app.post('/api/welcome-wheel/spin', async (req: Request, res: Response) => {
+    const ipHash = getClientIpHash(req);
+    if (!checkWheelRateLimit(`spin:${ipHash}`, 5, 10 * 60_000)) {
+      return res.status(429).json({
+        ok: false,
+        error: 'Kısa sürede çok fazla deneme yapıldı. Lütfen biraz sonra tekrar deneyin.',
+      });
+    }
+
+    await loadWelcomeConfigFromSupabase();
+    if (!isWelcomeCampaignActiveNow(serverWelcomeCampaign)) {
+      return res.status(409).json({
+        ok: false,
+        error: 'Hoş geldin kampanyası şu anda aktif değil.',
+      });
+    }
+
+    // Cryptographically random unit in [0, 1) — only used if legalClearanceConfirmed && weighted
+    const randUnit = crypto.randomInt(0, 1_000_000) / 1_000_000;
+    const chosenSegment = selectSpinSegment(serverWelcomeCampaign, randUnit);
+    if (!chosenSegment) {
+      return res.status(409).json({
+        ok: false,
+        error: 'Aktif ödül dilimi bulunamadı.',
+      });
+    }
+
+    // Check segment issuance cap
+    const issuedForSegment = Array.from(serverCouponStore.values()).filter(
+      (c) => c.segmentId === chosenSegment.id
+    ).length;
+    if (chosenSegment.totalIssuanceLimit > 0 && issuedForSegment >= chosenSegment.totalIssuanceLimit) {
+      return res.status(409).json({
+        ok: false,
+        error: 'Bu hoş geldin avantajının kontenjanı dolmuştur.',
+      });
+    }
+
+    const now = new Date();
+    const expiresAt = new Date(
+      now.getTime() + Math.max(6, chosenSegment.validityHours || 72) * 3600_000
+    ).toISOString();
+    const code = generateUniqueCouponCode();
+    const coupon: WelcomeCouponRecord = {
+      code,
+      campaignId: serverWelcomeCampaign.id,
+      segmentId: chosenSegment.id,
+      segmentLabel: chosenSegment.label,
+      description: chosenSegment.description,
+      discountType: chosenSegment.discountType,
+      discountValue: chosenSegment.discountValue,
+      minOrderTry: chosenSegment.minOrderTry,
+      maxDiscountCapTry: chosenSegment.maxDiscountCapTry,
+      eligiblePlans: [...chosenSegment.eligiblePlans],
+      excludedPlans: [...chosenSegment.excludedPlans],
+      status: 'active',
+      issuedAt: now.toISOString(),
+      expiresAt,
+      visitorHash: ipHash,
+    };
+
+    serverCouponStore.set(code, coupon);
+    serverWelcomeFunnel = {
+      ...serverWelcomeFunnel,
+      spins: serverWelcomeFunnel.spins + 1,
+      couponsIssued: serverWelcomeFunnel.couponsIssued + 1,
+      updatedAt: now.toISOString(),
+    };
+
+    // Best-effort insert into Supabase welcome_wheel_coupons if table exists
+    const { url, anonKey } = getSupabasePublicConfig();
+    if (url && anonKey) {
+      fetch(`${url}/rest/v1/welcome_wheel_coupons`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: anonKey,
+        },
+        body: JSON.stringify({
+          code: coupon.code,
+          campaign_id: coupon.campaignId,
+          segment_id: coupon.segmentId,
+          segment_label: coupon.segmentLabel,
+          discount_type: coupon.discountType,
+          discount_value: coupon.discountValue,
+          min_order_try: coupon.minOrderTry,
+          max_discount_cap_try: coupon.maxDiscountCapTry,
+          eligible_plans: coupon.eligiblePlans,
+          excluded_plans: coupon.excludedPlans,
+          status: coupon.status,
+          issued_at: coupon.issuedAt,
+          expires_at: coupon.expiresAt,
+          visitor_hash: ipHash,
+        }),
+      }).catch(() => {
+        // graceful fallback if migration not yet applied
+      });
+    }
+
+    return res.json({
+      ok: true,
+      coupon: {
+        code: coupon.code,
+        segmentId: coupon.segmentId,
+        segmentLabel: coupon.segmentLabel,
+        description: coupon.description,
+        discountType: coupon.discountType,
+        discountValue: coupon.discountValue,
+        minOrderTry: coupon.minOrderTry,
+        maxDiscountCapTry: coupon.maxDiscountCapTry,
+        eligiblePlans: coupon.eligiblePlans,
+        excludedPlans: coupon.excludedPlans,
+        issuedAt: coupon.issuedAt,
+        expiresAt: coupon.expiresAt,
+      },
+      segment: {
+        id: chosenSegment.id,
+        label: chosenSegment.label,
+        shortLabel: chosenSegment.shortLabel,
+        description: chosenSegment.description,
+      },
+    });
+  });
+
+  app.post('/api/coupons/validate', async (req: Request, res: Response) => {
+    const ipHash = getClientIpHash(req);
+    if (!checkWheelRateLimit(`validate:${ipHash}`, 60, 60_000)) {
+      return res.status(429).json({ ok: false, error: 'Çok fazla kupon sorgusu.' });
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const code = sanitizeText(body.code, 40).toUpperCase();
+    const planId = sanitizeText(body.planId, 64);
+    const orderSubtotalTry = Math.max(0, Math.round(Number(body.orderSubtotalTry) || 0));
+
+    if (!code) {
+      return res.json({
+        ok: true,
+        validation: {
+          valid: false,
+          code: '',
+          discountTry: 0,
+          finalTotalTry: orderSubtotalTry,
+          error: 'Lütfen bir kupon kodu girin.',
+        },
+      });
+    }
+
+    let alreadyRedeemedByUser = false;
+    if (String(req.headers.authorization || '').startsWith('Bearer ')) {
+      const auth = await verifySupabaseBearerUser(req);
+      if (auth.ok && redeemedUserIdsSet.has(auth.userId)) {
+        alreadyRedeemedByUser = true;
+      }
+    }
+
+    const coupon = serverCouponStore.get(code);
+    if (!coupon) {
+      return res.json({
+        ok: true,
+        validation: {
+          valid: false,
+          code,
+          discountTry: 0,
+          finalTotalTry: orderSubtotalTry,
+          error: 'Kupon kodu bulunamadı veya geçersiz.',
+        },
+      });
+    }
+
+    const validation = evaluateWelcomeCouponDiscount({
+      coupon,
+      planId,
+      orderSubtotalTry,
+      alreadyRedeemedByUser,
+    });
+    return res.json({ ok: true, validation });
+  });
+
+  app.post('/api/coupons/redeem', async (req: Request, res: Response) => {
+    const auth = await verifySupabaseBearerUser(req);
+    if (!auth.ok) {
+      return res.status(401).json({ ok: false, error: auth.error });
+    }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const code = sanitizeText(body.code, 40).toUpperCase();
+    const planId = sanitizeText(body.planId, 64);
+    const orderSubtotalTry = Math.max(0, Math.round(Number(body.orderSubtotalTry) || 0));
+    const orderId = sanitizeText(body.orderId, 80) || undefined;
+
+    const result = await redeemWelcomeCouponServer({
+      code,
+      planId,
+      orderSubtotalTry,
+      userId: auth.userId,
+      userEmail: auth.email,
+      orderId,
+      bearerToken: auth.token,
+    });
+
+    if (!result.ok) {
+      return res.status(400).json({
+        ok: false,
+        validation: result.validation,
+        error: result.error,
+      });
+    }
+
+    return res.json({
+      ok: true,
+      validation: result.validation,
+      coupon: result.coupon,
+    });
+  });
+
+  app.get('/api/admin/welcome-wheel', async (req: Request, res: Response) => {
+    const auth = await verifySupabaseBearerUser(req);
+    if (!auth.ok) {
+      return res.status(401).json({ ok: false, error: auth.error });
+    }
+    if (auth.email !== 'mahfaza.co@gmail.com' || !auth.confirmed) {
+      return res.status(403).json({
+        ok: false,
+        error: 'Hoş Geldin Çarkı kampanya yönetimi yalnızca Süper Yönetici içindir.',
+      });
+    }
+
+    await loadWelcomeConfigFromSupabase(auth.token);
+    const recentCoupons = Array.from(serverCouponStore.values())
+      .sort((a, b) => Date.parse(b.issuedAt) - Date.parse(a.issuedAt))
+      .slice(0, 60);
+
+    return res.json({
+      ok: true,
+      campaign: serverWelcomeCampaign,
+      funnel: serverWelcomeFunnel,
+      recentCoupons,
+    });
+  });
+
+  app.put('/api/admin/welcome-wheel', async (req: Request, res: Response) => {
+    const auth = await verifySupabaseBearerUser(req);
+    if (!auth.ok) {
+      return res.status(401).json({ ok: false, error: auth.error });
+    }
+    if (auth.email !== 'mahfaza.co@gmail.com' || !auth.confirmed) {
+      return res.status(403).json({
+        ok: false,
+        error: 'Hoş Geldin Çarkı ayarlarını yalnızca doğrulanmış Süper Yönetici değiştirebilir.',
+      });
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+
+    if (body.action === 'revoke_coupon') {
+      const targetCode = sanitizeText(body.code, 40).toUpperCase();
+      const existing = serverCouponStore.get(targetCode);
+      if (existing && existing.status === 'active') {
+        existing.status = 'revoked';
+        serverCouponStore.set(targetCode, existing);
+      }
+      return res.json({
+        ok: true,
+        campaign: serverWelcomeCampaign,
+        funnel: serverWelcomeFunnel,
+        recentCoupons: Array.from(serverCouponStore.values())
+          .sort((a, b) => Date.parse(b.issuedAt) - Date.parse(a.issuedAt))
+          .slice(0, 60),
+      });
+    }
+
+    const incoming = (body.campaign || body) as Partial<WelcomeWheelCampaign>;
+    const normalized = normalizeWelcomeWheelCampaign({
+      ...incoming,
+      version: Math.max(1, (serverWelcomeCampaign.version || 1) + 1),
+      updatedAt: new Date().toISOString(),
+      updatedBy: auth.email,
+    });
+
+    serverWelcomeCampaign = normalized;
+    await Promise.all([
+      persistSystemAnnouncementJson(WELCOME_WHEEL_CAMPAIGN_CFG_TITLE, normalized, auth),
+      persistSystemAnnouncementJson(WELCOME_WHEEL_FUNNEL_CFG_TITLE, serverWelcomeFunnel, auth),
+      persistSystemAnnouncementJson(
+        WELCOME_WHEEL_COUPONS_CFG_TITLE,
+        Array.from(serverCouponStore.values()).slice(-50),
+        auth
+      ),
+    ]);
+
+    return res.json({
+      ok: true,
+      campaign: serverWelcomeCampaign,
+      funnel: serverWelcomeFunnel,
+      recentCoupons: Array.from(serverCouponStore.values())
+        .sort((a, b) => Date.parse(b.issuedAt) - Date.parse(a.issuedAt))
+        .slice(0, 60),
+    });
   });
 
   // Frontend Vite Dev Middleware or Static Production Dist

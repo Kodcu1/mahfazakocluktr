@@ -1315,7 +1315,27 @@ export function normalizeGameWorldConfig(raw?: Partial<GameWorldConfig> | null):
     Array.isArray(raw.badges) && raw.badges.length > 0
       ? raw.badges
       : def.badges;
-  const characterCatalog = mergeCharacterCatalog(raw.characterCatalog);
+  const deletedEquipmentIds = Array.isArray(raw.deletedEquipmentIds)
+    ? Array.from(
+        new Set(
+          raw.deletedEquipmentIds
+            .map((id) => String(id).trim())
+            .filter((id) => id && id !== 'weapon-none' && id !== 'shield-none')
+        )
+      )
+    : [];
+  const manualEquipmentGrants: Record<string, string[]> = {};
+  if (raw.manualEquipmentGrants && typeof raw.manualEquipmentGrants === 'object') {
+    for (const [uid, itemIds] of Object.entries(raw.manualEquipmentGrants)) {
+      if (uid && Array.isArray(itemIds)) {
+        const cleanIds = Array.from(new Set(itemIds.map((x) => String(x).trim()).filter(Boolean)));
+        if (cleanIds.length > 0) {
+          manualEquipmentGrants[uid] = cleanIds;
+        }
+      }
+    }
+  }
+  const characterCatalog = mergeCharacterCatalog(raw.characterCatalog, deletedEquipmentIds);
   const xpTopUp = {
     enabled:
       typeof raw.xpTopUp?.enabled === 'boolean'
@@ -1363,6 +1383,8 @@ export function normalizeGameWorldConfig(raw?: Partial<GameWorldConfig> | null):
     notifications: { ...def.notifications, ...(raw.notifications || {}) },
     themeAndMotion: { ...def.themeAndMotion, ...(raw.themeAndMotion || {}) },
     characterCatalog,
+    deletedEquipmentIds,
+    manualEquipmentGrants,
     xpTopUp,
     updatedAt: raw.updatedAt,
     updatedBy: raw.updatedBy,

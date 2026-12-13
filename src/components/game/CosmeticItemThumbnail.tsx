@@ -407,6 +407,132 @@ export const CosmeticItemThumbnail: React.FC<CosmeticItemThumbnailProps> = ({
           </>
         )}
 
+        {item.slot === 'weapon' && (
+          <>
+            {v === 'none' ? (
+              <>
+                <circle cx="32" cy="32" r="15" stroke="#94A3B8" strokeWidth="2" strokeDasharray="4 3" />
+                <path d="M24 40L40 24" stroke="#94A3B8" strokeWidth="2.2" strokeLinecap="round" />
+              </>
+            ) : (
+              <>
+                {/* Stylized Diagonal Sword Blade */}
+                <path
+                  d="M49 11L44 26L26 44L20 38L38 20L49 11Z"
+                  fill={c1}
+                  stroke={c2}
+                  strokeWidth="1.9"
+                  strokeLinejoin="round"
+                />
+                {/* Central Blade Fuller Highlight */}
+                <path
+                  d="M46.5 13.5L25 35"
+                  stroke="#FFFFFF"
+                  strokeWidth="1.5"
+                  strokeOpacity="0.82"
+                  strokeLinecap="round"
+                />
+                {/* Winged / Sculpted Crossguard */}
+                <path
+                  d="M16 32L32 48L28.5 50.5L13.5 35.5L16 32Z"
+                  fill={c2}
+                  stroke="#0F172A"
+                  strokeWidth="1.2"
+                  strokeLinejoin="round"
+                />
+                {/* Wrapped Grip */}
+                <path
+                  d="M21 43L13 51"
+                  stroke="#334155"
+                  strokeWidth="4.2"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M20 44L14 50"
+                  stroke={c2}
+                  strokeWidth="1.4"
+                  strokeDasharray="2 2.2"
+                  strokeLinecap="round"
+                />
+                {/* Pommel & Rarity Crystal */}
+                <circle cx="12" cy="52" r="3" fill={c2} stroke="#FFFFFF" strokeWidth="1" />
+                <circle cx="23.5" cy="40.5" r="2.6" fill="#FFFFFF" stroke={c1} strokeWidth="1.2" />
+                {(v === 'sword-raven' || v === 'sword-apex') && (
+                  <path
+                    d="M42 12L46 10L44 15M50 18L53 20L48 21"
+                    stroke={c2}
+                    strokeWidth="1.4"
+                    strokeLinecap="round"
+                  />
+                )}
+              </>
+            )}
+          </>
+        )}
+
+        {item.slot === 'shield' && (
+          <>
+            {v === 'none' ? (
+              <>
+                <circle cx="32" cy="32" r="15" stroke="#94A3B8" strokeWidth="2" strokeDasharray="4 3" />
+                <path d="M24 40L40 24" stroke="#94A3B8" strokeWidth="2.2" strokeLinecap="round" />
+              </>
+            ) : (
+              <>
+                {/* Heraldic Kite / Aegis Shield Silhouette */}
+                <path
+                  d="M32 10L49 16.5V31C49 42.5 41.5 50.5 32 54.5C22.5 50.5 15 42.5 15 31V16.5L32 10Z"
+                  fill={c1}
+                  stroke={c2}
+                  strokeWidth="2.5"
+                  strokeLinejoin="round"
+                />
+                {/* Inner Beveled Rim */}
+                <path
+                  d="M32 14.5L44.5 19.2V30.8C44.5 39.8 39 46.2 32 49.4C25 46.2 19.5 39.8 19.5 30.8V19.2L32 14.5Z"
+                  fill="none"
+                  stroke="#FFFFFF"
+                  strokeOpacity="0.42"
+                  strokeWidth="1.3"
+                />
+                {/* Vertical Ridge Highlight */}
+                <path
+                  d="M32 14.5V49.4"
+                  stroke="#FFFFFF"
+                  strokeOpacity="0.28"
+                  strokeWidth="1.4"
+                />
+                {/* Center Emblem */}
+                {v === 'shield-aegis' ? (
+                  <path
+                    d="M32 21L35.2 28.2L42.5 31L35.2 33.8L32 41L28.8 33.8L21.5 31L28.8 28.2L32 21Z"
+                    fill={c2}
+                    stroke="#FFFFFF"
+                    strokeWidth="1"
+                  />
+                ) : v === 'shield-raven' ? (
+                  <path
+                    d="M22 28C26 23 30 24 32 27C34 24 38 23 42 28C38 29 35 32 32 37C29 32 26 29 22 28Z"
+                    fill={c2}
+                    stroke="#FFFFFF"
+                    strokeWidth="0.9"
+                  />
+                ) : (
+                  <>
+                    <path
+                      d="M32 22L38.5 31L32 40L25.5 31L32 22Z"
+                      fill={c2}
+                      stroke="#FFFFFF"
+                      strokeWidth="1"
+                    />
+                    <circle cx="32" cy="31" r="2.2" fill="#FFFFFF" fillOpacity="0.9" />
+                  </>
+                )}
+              </>
+            )}
+          </>
+        )}
+
         {item.slot === 'title' && (
           <>
             <rect

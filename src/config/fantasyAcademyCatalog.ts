@@ -26,6 +26,8 @@ export const CHARACTER_SLOT_LABELS: Record<CharacterSlotType, string> = {
   outfit: 'Ana Kıyafet',
   cape: 'Pelerin',
   armor: 'Omuz & Zırh',
+  weapon: 'Soru Kılıcı',
+  shield: 'Deneme Kalkanı',
   accessory: 'Aksesuar',
   shoes: 'Çizme & Ayakkabı',
   frame: 'Avatar Çerçevesi',
@@ -222,6 +224,8 @@ export function createDefaultCharacterAppearance(
     outfitId: 'outfit-apprentice-robe',
     capeId: 'cape-none',
     armorId: 'armor-none',
+    weaponId: 'weapon-none',
+    shieldId: 'shield-none',
     accessoryId: 'acc-none',
     shoesId: 'shoes-academy-boots',
     frameId: 'frame-obsidian',
@@ -2985,6 +2989,226 @@ export const DEFAULT_CHARACTER_CATALOG: CharacterCatalogItem[] = [
     visualVariant: 'modern-layered',
     materialFinish: 'satin',
   },
+
+  // ==========================================================================
+  // 11. SORU KILIÇLARI (SAĞ EL — YALNIZCA DOĞRULANMIŞ SORU HEDEFLERİYLE AÇILIR)
+  // ==========================================================================
+  {
+    id: 'weapon-none',
+    slot: 'weapon',
+    genderTarget: 'all',
+    name: 'Kılıçsız',
+    description: 'Sağ elde kılıç kuşanılmamış sade duruş.',
+    priceXp: 0,
+    rarity: 'yaygin',
+    unlockType: 'free',
+    active: true,
+    accentColor: '#64748B',
+    secondaryColor: '#CBD5E1',
+    visualVariant: 'none',
+    materialFinish: 'matte',
+    sortOrder: 900,
+  },
+  {
+    id: 'weapon-sword-100',
+    slot: 'weapon',
+    genderTarget: 'all',
+    name: '100 Soru Kılıcı',
+    description: 'Çırak Kalem Kılıcı — Doğrulanmış 100 çözülen soruya ulaştığında açılır.',
+    priceXp: 0,
+    rarity: 'yaygin',
+    unlockType: 'milestone',
+    milestoneMetric: 'solved_questions',
+    milestoneTarget: 100,
+    active: true,
+    accentColor: '#94A3B8',
+    secondaryColor: '#D97706',
+    visualVariant: 'sword-quill',
+    materialFinish: 'metallic',
+    sortOrder: 901,
+  },
+  {
+    id: 'weapon-sword-500',
+    slot: 'weapon',
+    genderTarget: 'all',
+    name: '500 Soru Kılıcı',
+    description: 'Gümüş Analiz Kılıcı — Doğrulanmış 500 çözülen soruya ulaştığında açılır.',
+    priceXp: 0,
+    rarity: 'nadir',
+    unlockType: 'milestone',
+    milestoneMetric: 'solved_questions',
+    milestoneTarget: 500,
+    active: true,
+    accentColor: '#CBD5E1',
+    secondaryColor: '#38BDF8',
+    visualVariant: 'sword-silver',
+    materialFinish: 'metallic',
+    sortOrder: 902,
+  },
+  {
+    id: 'weapon-sword-1000',
+    slot: 'weapon',
+    genderTarget: 'all',
+    name: '1.000 Soru Kılıcı',
+    description: 'Safir Odak Kılıcı — Doğrulanmış 1.000 çözülen soruya ulaştığında açılır.',
+    priceXp: 0,
+    rarity: 'epik',
+    unlockType: 'milestone',
+    milestoneMetric: 'solved_questions',
+    milestoneTarget: 1000,
+    active: true,
+    accentColor: '#2563EB',
+    secondaryColor: '#93C5FD',
+    visualVariant: 'sword-sapphire',
+    materialFinish: 'crystal',
+    sortOrder: 903,
+  },
+  {
+    id: 'weapon-sword-2500',
+    slot: 'weapon',
+    genderTarget: 'all',
+    name: '2.500 Soru Kılıcı',
+    description: 'Kuzgun Kanadı Kılıcı — Doğrulanmış 2.500 çözülen soruya ulaştığında açılır.',
+    priceXp: 0,
+    rarity: 'efsanevi',
+    unlockType: 'milestone',
+    milestoneMetric: 'solved_questions',
+    milestoneTarget: 2500,
+    active: true,
+    accentColor: '#312E81',
+    secondaryColor: '#F59E0B',
+    visualVariant: 'sword-raven',
+    materialFinish: 'runic',
+    sortOrder: 904,
+  },
+  {
+    id: 'weapon-sword-5000',
+    slot: 'weapon',
+    genderTarget: 'all',
+    name: '5.000 Soru Kılıcı',
+    description: 'Efsanevi Zirve Kılıcı — Doğrulanmış 5.000 çözülen soruya ulaştığında açılır.',
+    priceXp: 0,
+    rarity: 'mitik',
+    unlockType: 'milestone',
+    milestoneMetric: 'solved_questions',
+    milestoneTarget: 5000,
+    active: true,
+    accentColor: '#F59E0B',
+    secondaryColor: '#E879F9',
+    visualVariant: 'sword-apex',
+    materialFinish: 'celestial',
+    sortOrder: 905,
+  },
+
+  // ==========================================================================
+  // 12. DENEME KALKANLARI (SOL KOL — YALNIZCA TAMAMLANAN DENEMELERLE AÇILIR)
+  // ==========================================================================
+  {
+    id: 'shield-none',
+    slot: 'shield',
+    genderTarget: 'all',
+    name: 'Kalkansız',
+    description: 'Sol kolda kalkan kuşanılmamış sade duruş.',
+    priceXp: 0,
+    rarity: 'yaygin',
+    unlockType: 'free',
+    active: true,
+    accentColor: '#64748B',
+    secondaryColor: '#CBD5E1',
+    visualVariant: 'none',
+    materialFinish: 'matte',
+    sortOrder: 910,
+  },
+  {
+    id: 'shield-exam-5',
+    slot: 'shield',
+    genderTarget: 'all',
+    name: '5 Deneme Kalkanı',
+    description: 'Bronz Siper Kalkanı — Doğrulanmış 5 deneme tamamladığında açılır.',
+    priceXp: 0,
+    rarity: 'yaygin',
+    unlockType: 'milestone',
+    milestoneMetric: 'completed_exams',
+    milestoneTarget: 5,
+    active: true,
+    accentColor: '#B45309',
+    secondaryColor: '#FDE68A',
+    visualVariant: 'shield-bronze',
+    materialFinish: 'metallic',
+    sortOrder: 911,
+  },
+  {
+    id: 'shield-exam-15',
+    slot: 'shield',
+    genderTarget: 'all',
+    name: '15 Deneme Kalkanı',
+    description: 'Çelik Disiplin Kalkanı — Doğrulanmış 15 deneme tamamladığında açılır.',
+    priceXp: 0,
+    rarity: 'nadir',
+    unlockType: 'milestone',
+    milestoneMetric: 'completed_exams',
+    milestoneTarget: 15,
+    active: true,
+    accentColor: '#64748B',
+    secondaryColor: '#38BDF8',
+    visualVariant: 'shield-steel',
+    materialFinish: 'metallic',
+    sortOrder: 912,
+  },
+  {
+    id: 'shield-exam-30',
+    slot: 'shield',
+    genderTarget: 'all',
+    name: '30 Deneme Kalkanı',
+    description: 'Zümrüt Strateji Kalkanı — Doğrulanmış 30 deneme tamamladığında açılır.',
+    priceXp: 0,
+    rarity: 'epik',
+    unlockType: 'milestone',
+    milestoneMetric: 'completed_exams',
+    milestoneTarget: 30,
+    active: true,
+    accentColor: '#059669',
+    secondaryColor: '#A7F3D0',
+    visualVariant: 'shield-emerald',
+    materialFinish: 'crystal',
+    sortOrder: 913,
+  },
+  {
+    id: 'shield-exam-50',
+    slot: 'shield',
+    genderTarget: 'all',
+    name: '50 Deneme Kalkanı',
+    description: 'Kuzgun Armalı Kalkan — Doğrulanmış 50 deneme tamamladığında açılır.',
+    priceXp: 0,
+    rarity: 'efsanevi',
+    unlockType: 'milestone',
+    milestoneMetric: 'completed_exams',
+    milestoneTarget: 50,
+    active: true,
+    accentColor: '#1E1B4B',
+    secondaryColor: '#FBBF24',
+    visualVariant: 'shield-raven',
+    materialFinish: 'runic',
+    sortOrder: 914,
+  },
+  {
+    id: 'shield-exam-75',
+    slot: 'shield',
+    genderTarget: 'all',
+    name: '75 Deneme Kalkanı',
+    description: 'Şampiyon Aegis Kalkanı — Doğrulanmış 75 deneme tamamladığında açılır.',
+    priceXp: 0,
+    rarity: 'mitik',
+    unlockType: 'milestone',
+    milestoneMetric: 'completed_exams',
+    milestoneTarget: 75,
+    active: true,
+    accentColor: '#7C3AED',
+    secondaryColor: '#FDE047',
+    visualVariant: 'shield-aegis',
+    materialFinish: 'celestial',
+    sortOrder: 915,
+  },
 ];
 
 // ============================================================================
@@ -3049,17 +3273,25 @@ export const DEFAULT_XP_TOPUP_SETTINGS: XpTopUpSettings = {
 // ============================================================================
 
 export function mergeCharacterCatalog(
-  configured?: CharacterCatalogItem[] | null
+  configured?: CharacterCatalogItem[] | null,
+  deletedIds?: string[] | null
 ): CharacterCatalogItem[] {
+  const deletedSet = new Set(
+    Array.isArray(deletedIds)
+      ? deletedIds.filter((id) => id && id !== 'weapon-none' && id !== 'shield-none')
+      : []
+  );
   if (!Array.isArray(configured) || configured.length === 0) {
-    return DEFAULT_CHARACTER_CATALOG;
+    return DEFAULT_CHARACTER_CATALOG.filter((item) => !deletedSet.has(item.id));
   }
   const byId = new Map<string, CharacterCatalogItem>();
   for (const def of DEFAULT_CHARACTER_CATALOG) {
-    byId.set(def.id, def);
+    if (!deletedSet.has(def.id)) {
+      byId.set(def.id, def);
+    }
   }
   for (const item of configured) {
-    if (item && item.id) {
+    if (item && item.id && !deletedSet.has(item.id)) {
       const existing = byId.get(item.id);
       byId.set(item.id, existing ? { ...existing, ...item } : item);
     }
@@ -3079,6 +3311,8 @@ export function normalizeCharacterAppearance(
     raw?.faceShape && validFaceShapes.includes(raw.faceShape) ? raw.faceShape : base.faceShape || 'oval';
   const nameCheck = validateHeroName(typeof raw?.heroName === 'string' ? raw.heroName : '');
   const heroName = nameCheck.valid ? nameCheck.normalized : '';
+  const resolvedWeaponId = raw?.weaponId || raw?.equippedWeaponId || base.weaponId;
+  const resolvedShieldId = raw?.shieldId || raw?.equippedShieldId || base.shieldId;
   return {
     heroName,
     genderAppearance: gender,
@@ -3091,6 +3325,10 @@ export function normalizeCharacterAppearance(
     outfitId: raw?.outfitId || base.outfitId,
     capeId: raw?.capeId || base.capeId,
     armorId: raw?.armorId || base.armorId,
+    weaponId: resolvedWeaponId,
+    shieldId: resolvedShieldId,
+    equippedWeaponId: resolvedWeaponId,
+    equippedShieldId: resolvedShieldId,
     accessoryId: raw?.accessoryId || base.accessoryId,
     shoesId: raw?.shoesId || base.shoesId,
     frameId: raw?.frameId || base.frameId,
@@ -3099,16 +3337,92 @@ export function normalizeCharacterAppearance(
   };
 }
 
+export function computeVerifiedGearProgress(
+  studyLogs?: StudyLog[] | null,
+  exams?: ExamResult[] | null
+): { totalSolvedQuestions: number; completedExamsCount: number } {
+  const totalSolvedQuestions = Array.isArray(studyLogs)
+    ? studyLogs.reduce((acc, log) => {
+        if (!log || log.review_status === 'Revizyon') return acc;
+        return acc + Math.max(0, Math.round(Number(log.solved_questions) || 0));
+      }, 0)
+    : 0;
+  const completedExamsCount = Array.isArray(exams) ? exams.length : 0;
+  return { totalSolvedQuestions, completedExamsCount };
+}
+
+export interface ItemMilestoneProgress {
+  metric: 'level' | 'solved_questions' | 'completed_exams';
+  current: number;
+  target: number;
+  unitLabel: string;
+  progressText: string;
+  unlocked: boolean;
+  percent: number;
+}
+
+export function evaluateItemMilestoneProgress(
+  item: CharacterCatalogItem,
+  ctx: {
+    academicLevel: number;
+    totalSolvedQuestions?: number;
+    completedExamsCount?: number;
+  }
+): ItemMilestoneProgress {
+  if (item.milestoneMetric === 'solved_questions') {
+    const target = Math.max(1, Math.round(item.milestoneTarget ?? 100));
+    const current = Math.max(0, Math.round(ctx.totalSolvedQuestions ?? 0));
+    const clamped = Math.min(current, target);
+    return {
+      metric: 'solved_questions',
+      current,
+      target,
+      unitLabel: 'Soru',
+      progressText: `${current.toLocaleString('tr-TR')} / ${target.toLocaleString('tr-TR')} Soru`,
+      unlocked: current >= target,
+      percent: Math.min(100, Math.round((clamped / target) * 100)),
+    };
+  }
+  if (item.milestoneMetric === 'completed_exams') {
+    const target = Math.max(1, Math.round(item.milestoneTarget ?? 5));
+    const current = Math.max(0, Math.round(ctx.completedExamsCount ?? 0));
+    const clamped = Math.min(current, target);
+    return {
+      metric: 'completed_exams',
+      current,
+      target,
+      unitLabel: 'Deneme',
+      progressText: `${current.toLocaleString('tr-TR')} / ${target.toLocaleString('tr-TR')} Deneme`,
+      unlocked: current >= target,
+      percent: Math.min(100, Math.round((clamped / target) * 100)),
+    };
+  }
+  const target = Math.max(1, Math.round(item.milestoneTarget ?? item.minLevel ?? 1));
+  const current = Math.max(1, Math.round(ctx.academicLevel || 1));
+  return {
+    metric: 'level',
+    current,
+    target,
+    unitLabel: 'Seviye',
+    progressText: `Seviye ${current} / ${target}`,
+    unlocked: current >= target,
+    percent: Math.min(100, Math.round((Math.min(current, target) / target) * 100)),
+  };
+}
+
 /**
  * Gerçek sahiplik hesaplayıcısı:
  * - unlockType === 'free' -> aktif & arşivlenmemişse herkese açık
- * - unlockType === 'milestone' -> aktif & arşivlenmemişse akademik seviye >= minLevel ise açık
+ * - unlockType === 'milestone' -> aktif & arşivlenmemişse soru / deneme / seviye eşiği sağlanırsa açık (XP ile satın alınamaz)
  * - unlockType === 'purchase' -> xpTransactions içinde terslenmemiş satın alma kaydı varsa açık (arşivlense bile sahiplik korunur)
  */
 export function extractOwnedCharacterItemIds(params: {
   catalog: CharacterCatalogItem[];
   xpTransactions: XpTransaction[];
   academicLevel: number;
+  totalSolvedQuestions?: number;
+  completedExamsCount?: number;
+  manualGrantedItemIds?: string[];
 }): Set<string> {
   const owned = new Set<string>();
   const reversedTxIds = new Set<string>();
@@ -3131,7 +3445,31 @@ export function extractOwnedCharacterItemIds(params: {
     }
   }
 
+  const manualGrants = new Set(
+    Array.isArray(params.manualGrantedItemIds)
+      ? params.manualGrantedItemIds.map((id) => String(id).trim()).filter(Boolean)
+      : []
+  );
+
   for (const item of params.catalog) {
+    if (manualGrants.has(item.id) && !item.archived) {
+      owned.add(item.id);
+      continue;
+    }
+
+    if (item.unlockType === 'milestone') {
+      if (!item.active || item.archived) continue;
+      const progress = evaluateItemMilestoneProgress(item, {
+        academicLevel: params.academicLevel,
+        totalSolvedQuestions: params.totalSolvedQuestions,
+        completedExamsCount: params.completedExamsCount,
+      });
+      if (progress.unlocked) {
+        owned.add(item.id);
+      }
+      continue;
+    }
+
     const isPurchased =
       purchasedActionKeys.has(item.id) || purchasedEntityIds.has(item.id);
     if (isPurchased) {
@@ -3141,11 +3479,6 @@ export function extractOwnedCharacterItemIds(params: {
     if (!item.active || item.archived) continue;
     if (item.unlockType === 'free' || (item.priceXp === 0 && item.unlockType === 'purchase')) {
       owned.add(item.id);
-    } else if (item.unlockType === 'milestone') {
-      const reqLevel = item.minLevel || 1;
-      if (params.academicLevel >= reqLevel) {
-        owned.add(item.id);
-      }
     }
   }
 

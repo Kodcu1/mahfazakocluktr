@@ -46,6 +46,7 @@ import {
   CHARACTER_RARITY_META,
   CHARACTER_SLOT_LABELS,
   computeCharacterEvolutionRank,
+  computeVerifiedGearProgress,
   evaluateCosmeticCollectionSets,
   evaluateMilestoneChests,
   extractOwnedCharacterItemIds,
@@ -74,6 +75,10 @@ function getSlotAppearanceKey(slot: CharacterSlotType): keyof CharacterAppearanc
       return 'capeId';
     case 'armor':
       return 'armorId';
+    case 'weapon':
+      return 'weaponId';
+    case 'shield':
+      return 'shieldId';
     case 'accessory':
       return 'accessoryId';
     case 'shoes':
@@ -88,12 +93,14 @@ function getSlotAppearanceKey(slot: CharacterSlotType): keyof CharacterAppearanc
 }
 
 // ============================================================================
-// 1. ENVANTERİM (11 FİLTRE + 3D CANLI KUŞANMA SAHNESİ)
+// 1. ENVANTERİM (FİLTRELER + 3D CANLI KUŞANMA SAHNESİ)
 // ============================================================================
 
 type InventoryFilterKey =
   | 'ALL'
   | 'EQUIPPED'
+  | 'weapon'
+  | 'shield'
   | 'outfit'
   | 'hair'
   | 'face'
@@ -108,6 +115,8 @@ type InventoryFilterKey =
 const INVENTORY_FILTER_TABS: Array<{ id: InventoryFilterKey; label: string }> = [
   { id: 'ALL', label: 'Tümü' },
   { id: 'EQUIPPED', label: 'Kuşanılmış' },
+  { id: 'weapon', label: 'Soru Kılıçları' },
+  { id: 'shield', label: 'Deneme Kalkanları' },
   { id: 'outfit', label: 'Kostümler' },
   { id: 'hair', label: 'Saçlar' },
   { id: 'face', label: 'Yüzler' },
@@ -143,7 +152,11 @@ function resolveItemAcquisitionMeta(
     item.unlockType === 'free'
       ? 'Başlangıç Ücretsiz'
       : item.unlockType === 'milestone'
-      ? `Akademik Başarı (Sv. ${item.minLevel || 1})`
+      ? item.milestoneMetric === 'solved_questions'
+        ? `${(item.milestoneTarget ?? 100).toLocaleString('tr-TR')} Soru Başarısı`
+        : item.milestoneMetric === 'completed_exams'
+        ? `${(item.milestoneTarget ?? 5).toLocaleString('tr-TR')} Deneme Başarısı`
+        : `Akademik Başarı (Sv. ${item.minLevel || 1})`
       : item.seasonLabel
       ? `Sezon Özel (${item.seasonLabel})`
       : 'XP Mağaza';
@@ -155,6 +168,8 @@ export const StudentInventoryView: React.FC<{
   student: StudentProfile;
   appearance: CharacterAppearanceConfig;
   xpTransactions: XpTransaction[];
+  studyLogs?: StudyLog[];
+  exams?: ExamResult[];
   gameWorldConfig?: GameWorldConfig;
   onSaveAppearance: (next: CharacterAppearanceConfig) => void;
   onNavigate: (tab: ActiveTab) => void;
@@ -163,16 +178,29 @@ export const StudentInventoryView: React.FC<{
   student,
   appearance,
   xpTransactions,
+  studyLogs,
+  exams,
   gameWorldConfig,
   onSaveAppearance,
   onNavigate,
   onTalkToHero,
 }) => {
   const gw = useMemo(() => normalizeGameWorldConfig(gameWorldConfig), [gameWorldConfig]);
-  const catalog = useMemo(() => mergeCharacterCatalog(gw.characterCatalog), [gw.characterCatalog]);
+  const catalog = useMemo(
+    () => mergeCharacterCatalog(gw.characterCatalog, gw.deletedEquipmentIds),
+    [gw.characterCatalog, gw.deletedEquipmentIds]
+  );
+  const manualGrantedIds = useMemo(
+    () => gw.manualEquipmentGrants?.[student.id] || [],
+    [gw.manualEquipmentGrants, student.id]
+  );
   const levelInfo = useMemo(
     () => computeAcademicLevel(student.earned_xp_total),
     [student.earned_xp_total]
+  );
+  const gearProgress = useMemo(
+    () => computeVerifiedGearProgress(studyLogs, exams),
+    [studyLogs, exams]
   );
   const ownedIds = useMemo(
     () =>
@@ -180,8 +208,18 @@ export const StudentInventoryView: React.FC<{
         catalog,
         xpTransactions,
         academicLevel: levelInfo.level,
+        totalSolvedQuestions: gearProgress.totalSolvedQuestions,
+        completedExamsCount: gearProgress.completedExamsCount,
+        manualGrantedItemIds: manualGrantedIds,
       }),
-    [catalog, xpTransactions, levelInfo.level]
+    [
+      catalog,
+      xpTransactions,
+      levelInfo.level,
+      gearProgress.totalSolvedQuestions,
+      gearProgress.completedExamsCount,
+      manualGrantedIds,
+    ]
   );
   const ownedSpecialCount = useMemo(
     () => catalog.filter((i) => i.unlockType !== 'free' && ownedIds.has(i.id)).length,
@@ -559,10 +597,21 @@ export const StudentMilestoneChestsView: React.FC<{
   onNavigate,
 }) => {
   const gw = useMemo(() => normalizeGameWorldConfig(gameWorldConfig), [gameWorldConfig]);
-  const catalog = useMemo(() => mergeCharacterCatalog(gw.characterCatalog), [gw.characterCatalog]);
+  const catalog = useMemo(
+    () => mergeCharacterCatalog(gw.characterCatalog, gw.deletedEquipmentIds),
+    [gw.characterCatalog, gw.deletedEquipmentIds]
+  );
+  const manualGrantedIds = useMemo(
+    () => gw.manualEquipmentGrants?.[student.id] || [],
+    [gw.manualEquipmentGrants, student.id]
+  );
   const levelInfo = useMemo(
     () => computeAcademicLevel(student.earned_xp_total),
     [student.earned_xp_total]
+  );
+  const gearProgress = useMemo(
+    () => computeVerifiedGearProgress(studyLogs, exams),
+    [studyLogs, exams]
   );
   const ownedIds = useMemo(
     () =>
@@ -570,8 +619,18 @@ export const StudentMilestoneChestsView: React.FC<{
         catalog,
         xpTransactions,
         academicLevel: levelInfo.level,
+        totalSolvedQuestions: gearProgress.totalSolvedQuestions,
+        completedExamsCount: gearProgress.completedExamsCount,
+        manualGrantedItemIds: manualGrantedIds,
       }),
-    [catalog, xpTransactions, levelInfo.level]
+    [
+      catalog,
+      xpTransactions,
+      levelInfo.level,
+      gearProgress.totalSolvedQuestions,
+      gearProgress.completedExamsCount,
+      manualGrantedIds,
+    ]
   );
   const ownedSpecialCount = useMemo(
     () => catalog.filter((i) => i.unlockType !== 'free' && ownedIds.has(i.id)).length,
@@ -780,10 +839,21 @@ export const StudentBadgesAndAchievementsView: React.FC<{
   gameWorldConfig,
 }) => {
   const gw = useMemo(() => normalizeGameWorldConfig(gameWorldConfig), [gameWorldConfig]);
-  const catalog = useMemo(() => mergeCharacterCatalog(gw.characterCatalog), [gw.characterCatalog]);
+  const catalog = useMemo(
+    () => mergeCharacterCatalog(gw.characterCatalog, gw.deletedEquipmentIds),
+    [gw.characterCatalog, gw.deletedEquipmentIds]
+  );
+  const manualGrantedIds = useMemo(
+    () => gw.manualEquipmentGrants?.[student.id] || [],
+    [gw.manualEquipmentGrants, student.id]
+  );
   const levelInfo = useMemo(
     () => computeAcademicLevel(student.earned_xp_total),
     [student.earned_xp_total]
+  );
+  const gearProgress = useMemo(
+    () => computeVerifiedGearProgress(studyLogs, exams),
+    [studyLogs, exams]
   );
   const ownedIds = useMemo(
     () =>
@@ -791,8 +861,18 @@ export const StudentBadgesAndAchievementsView: React.FC<{
         catalog,
         xpTransactions,
         academicLevel: levelInfo.level,
+        totalSolvedQuestions: gearProgress.totalSolvedQuestions,
+        completedExamsCount: gearProgress.completedExamsCount,
+        manualGrantedItemIds: manualGrantedIds,
       }),
-    [catalog, xpTransactions, levelInfo.level]
+    [
+      catalog,
+      xpTransactions,
+      levelInfo.level,
+      gearProgress.totalSolvedQuestions,
+      gearProgress.completedExamsCount,
+      manualGrantedIds,
+    ]
   );
   const ownedSpecialCount = useMemo(
     () => catalog.filter((i) => i.unlockType !== 'free' && ownedIds.has(i.id)).length,

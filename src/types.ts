@@ -1402,11 +1402,15 @@ export type CharacterSlotType =
   | 'outfit'
   | 'cape'
   | 'armor'
+  | 'weapon'
+  | 'shield'
   | 'accessory'
   | 'shoes'
   | 'frame'
   | 'title'
   | 'companion';
+
+export type CharacterMilestoneMetric = 'level' | 'solved_questions' | 'completed_exams';
 
 export interface CharacterAppearanceConfig {
   heroName?: string;
@@ -1420,6 +1424,10 @@ export interface CharacterAppearanceConfig {
   outfitId: string;
   capeId: string;
   armorId: string;
+  weaponId?: string;
+  shieldId?: string;
+  equippedWeaponId?: string;
+  equippedShieldId?: string;
   accessoryId: string;
   shoesId: string;
   frameId: string;
@@ -1439,6 +1447,8 @@ export interface CharacterCatalogItem {
   rarity: BadgeRarity;
   unlockType: 'free' | 'purchase' | 'milestone';
   minLevel?: number;
+  milestoneMetric?: CharacterMilestoneMetric;
+  milestoneTarget?: number;
   active: boolean;
   archived?: boolean;
   accentColor: string;
@@ -1559,6 +1569,8 @@ export interface GameWorldConfigSnapshot {
   notifications: GameWorldNotificationConfig;
   themeAndMotion: ThemeAndMotionConfig;
   characterCatalog?: CharacterCatalogItem[];
+  deletedEquipmentIds?: string[];
+  manualEquipmentGrants?: Record<string, string[]>;
   xpTopUp?: XpTopUpSettings;
   updatedAt?: string;
   updatedBy?: string;
@@ -1712,6 +1724,103 @@ export interface LandingPreselectedPlan {
   boxField?: CoachingBoxField;
   shippingAddress?: string;
 }
+
+// ============================================================================
+// FIRST-VISIT WELCOME WHEEL & SERVER-VALIDATED COUPON ENGINE
+// ============================================================================
+
+export type WelcomeWheelMode = 'deterministic' | 'weighted';
+export type WelcomeWheelStatus = 'draft' | 'published' | 'paused';
+export type WelcomeCouponDiscountType = 'percent' | 'fixed_try';
+export type WelcomeCouponStatus = 'active' | 'redeemed' | 'expired' | 'revoked';
+
+export interface WelcomeWheelSegment {
+  id: string;
+  label: string;
+  shortLabel: string;
+  description: string;
+  discountType: WelcomeCouponDiscountType;
+  discountValue: number;
+  minOrderTry: number;
+  maxDiscountCapTry: number;
+  eligiblePlans: string[];
+  excludedPlans: string[];
+  validityHours: number;
+  totalIssuanceLimit: number;
+  weight: number;
+  color: string;
+  textColor: string;
+  isDeterministicDefault?: boolean;
+  active: boolean;
+  sortOrder: number;
+}
+
+export interface WelcomeWheelCampaign {
+  id: string;
+  enabled: boolean;
+  status: WelcomeWheelStatus;
+  mode: WelcomeWheelMode;
+  legalClearanceConfirmed: boolean;
+  title: string;
+  subtitle: string;
+  disclosureText: string;
+  displayDelaySeconds: number;
+  startsAt: string;
+  endsAt: string;
+  defaultValidityHours: number;
+  defaultMaxDiscountCapTry: number;
+  segments: WelcomeWheelSegment[];
+  version: number;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface WelcomeCouponRecord {
+  code: string;
+  campaignId: string;
+  segmentId: string;
+  segmentLabel: string;
+  description: string;
+  discountType: WelcomeCouponDiscountType;
+  discountValue: number;
+  minOrderTry: number;
+  maxDiscountCapTry: number;
+  eligiblePlans: string[];
+  excludedPlans: string[];
+  status: WelcomeCouponStatus;
+  issuedAt: string;
+  expiresAt: string;
+  visitorHash?: string;
+  redeemedByUserId?: string | null;
+  redeemedByEmail?: string | null;
+  redeemedAt?: string | null;
+  redeemedPlanId?: string | null;
+  redeemedOrderId?: string | null;
+  redeemedDiscountTry?: number | null;
+}
+
+export interface WelcomeCouponValidationResult {
+  valid: boolean;
+  code: string;
+  label?: string;
+  discountType?: WelcomeCouponDiscountType;
+  discountValue?: number;
+  discountTry: number;
+  finalTotalTry: number;
+  expiresAt?: string;
+  minOrderTry?: number;
+  maxDiscountCapTry?: number;
+  error?: string;
+}
+
+export interface WelcomeWheelFunnelStats {
+  impressions: number;
+  spins: number;
+  couponsIssued: number;
+  registrationConversions: number;
+  updatedAt?: string;
+}
+
 
 
 

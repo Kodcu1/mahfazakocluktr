@@ -38,6 +38,7 @@ import {
 } from '../../config/leagueAndXpConfig';
 import {
   computeCharacterEvolutionRank,
+  computeVerifiedGearProgress,
   extractOwnedCharacterItemIds,
   mergeCharacterCatalog,
   resolveHeroDisplayName,
@@ -76,12 +77,24 @@ export const FantasyAcademyHubView: React.FC<FantasyAcademyHubViewProps> = ({
   onTalkToHero,
 }) => {
   const gw = useMemo(() => normalizeGameWorldConfig(gameWorldConfig), [gameWorldConfig]);
-  const catalog = useMemo(() => mergeCharacterCatalog(gw.characterCatalog), [gw.characterCatalog]);
+  const catalog = useMemo(
+    () => mergeCharacterCatalog(gw.characterCatalog, gw.deletedEquipmentIds),
+    [gw.characterCatalog, gw.deletedEquipmentIds]
+  );
+  const manualGrantedIds = useMemo(
+    () => gw.manualEquipmentGrants?.[student.id] || [],
+    [gw.manualEquipmentGrants, student.id]
+  );
   const [heroAnim, setHeroAnim] = useState<CharacterAnimationState>('idle');
 
   const levelInfo = useMemo(
     () => computeAcademicLevel(student.earned_xp_total),
     [student.earned_xp_total]
+  );
+
+  const gearProgress = useMemo(
+    () => computeVerifiedGearProgress(studyLogs, exams),
+    [studyLogs, exams]
   );
 
   const ownedItemIds = useMemo(
@@ -90,8 +103,18 @@ export const FantasyAcademyHubView: React.FC<FantasyAcademyHubViewProps> = ({
         catalog,
         xpTransactions,
         academicLevel: levelInfo.level,
+        totalSolvedQuestions: gearProgress.totalSolvedQuestions,
+        completedExamsCount: gearProgress.completedExamsCount,
+        manualGrantedItemIds: manualGrantedIds,
       }),
-    [catalog, xpTransactions, levelInfo.level]
+    [
+      catalog,
+      xpTransactions,
+      levelInfo.level,
+      gearProgress.totalSolvedQuestions,
+      gearProgress.completedExamsCount,
+      manualGrantedIds,
+    ]
   );
 
   const ownedSpecialCount = useMemo(

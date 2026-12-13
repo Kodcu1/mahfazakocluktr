@@ -99,6 +99,7 @@ import {
 } from './types';
 import { calculateBranchStats } from './config/exams';
 import { DEFAULT_COMMERCIAL_SERVICE_CATALOG } from './config/commercialCatalog';
+import { WelcomeWheelModal } from './components/WelcomeWheelModal';
 import {
   DEFAULT_GAME_WORLD_CONFIG,
   DEFAULT_LEAGUE_SEASON_CONFIG,
@@ -803,6 +804,7 @@ export default function App() {
   const [preselectedLandingPlan, setPreselectedLandingPlan] =
     useState<LandingPreselectedPlan | null>(null);
   const [initialInviteCode, setInitialInviteCode] = useState<string | null>(null);
+  const [welcomeCouponCode, setWelcomeCouponCode] = useState<string | null>(null);
 
   useEffect(() => {
     let code: string | null = null;
@@ -7186,6 +7188,17 @@ export default function App() {
           }}
         />
 
+        <WelcomeWheelModal
+          enabled={!authModalOpen}
+          suppressed={authModalOpen}
+          onClaimAndRegister={(couponCode) => {
+            setWelcomeCouponCode(couponCode);
+            setAuthInitialMode('register');
+            setPreselectedLandingPlan(null);
+            setAuthModalOpen(true);
+          }}
+        />
+
         <AuthModal
           isOpen={authModalOpen}
           onClose={() => {
@@ -7194,6 +7207,7 @@ export default function App() {
           }}
           initialMode={authInitialMode}
           initialInviteCode={initialInviteCode}
+          initialCouponCode={welcomeCouponCode}
           preselectedPlan={preselectedLandingPlan}
           plans={commercial.plans}
           onLoginSuccess={handleLoginSuccess}
@@ -7360,7 +7374,7 @@ export default function App() {
           onToggleStudentTheme={handleToggleStudentTheme}
         />
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 min-w-0 w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6 xl:px-8 py-4 sm:py-5 lg:py-6 overflow-x-hidden">
           <AppErrorBoundary
             boundaryName="Ana İçerik Alanı"
             variant="section"
@@ -7716,6 +7730,8 @@ export default function App() {
                   student={student}
                   appearance={characterAppearance}
                   xpTransactions={xpTransactions}
+                  studyLogs={studyLogs}
+                  exams={exams}
                   gameWorldConfig={commercial.gameWorldConfig}
                   onSaveAppearance={handleSaveCharacterAppearance}
                   onPurchaseItem={handlePurchaseCharacterItem}
@@ -7760,6 +7776,8 @@ export default function App() {
                   student={student}
                   appearance={characterAppearance}
                   xpTransactions={xpTransactions}
+                  studyLogs={studyLogs}
+                  exams={exams}
                   gameWorldConfig={commercial.gameWorldConfig}
                   onSaveAppearance={handleSaveCharacterAppearance}
                   onNavigate={navigateTo}
@@ -7825,6 +7843,8 @@ export default function App() {
                   rewards={rewards}
                   claims={claims}
                   xpTransactions={xpTransactions}
+                  studyLogs={studyLogs}
+                  exams={exams}
                   gameWorldConfig={commercial.gameWorldConfig}
                   isDemoSession={Boolean(user?.isDemo)}
                   rewardsError={rewardsLoadError}

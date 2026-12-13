@@ -113,6 +113,8 @@ export const SLOT_PRICE_MULTIPLIERS: Record<CharacterSlotType, number> = {
   hair: 0.96,
   cape: 1.05,
   armor: 1.08,
+  weapon: 1.12,
+  shield: 1.1,
   outfit: 1.15,
   companion: 1.18,
 };
@@ -720,6 +722,8 @@ const VALID_SLOTS = new Set<CharacterSlotType>([
   'outfit',
   'cape',
   'armor',
+  'weapon',
+  'shield',
   'accessory',
   'shoes',
   'frame',

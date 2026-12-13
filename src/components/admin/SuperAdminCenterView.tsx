@@ -28,6 +28,8 @@ import {
   Truck,
   MapPin,
   Plus,
+  Swords,
+  Gift,
 } from 'lucide-react';
 import {
   AdminManagedProfile,
@@ -64,6 +66,11 @@ import {
 import { AdminLeaguesSeasonsModule } from './AdminLeaguesSeasonsModule';
 import { AdminXpEconomyAuditModule } from './AdminXpEconomyAuditModule';
 import { AdminGameWorldControlCenter } from './AdminGameWorldControlCenter';
+import { AdminEquipmentManagerTab } from './AdminEquipmentManagerTab';
+import { AdminWelcomeWheelTab } from './AdminWelcomeWheelTab';
+import { mergeCharacterCatalog } from '../../config/fantasyAcademyCatalog';
+import { normalizeGameWorldConfig } from '../../config/leagueAndXpConfig';
+import { supabase } from '../../lib/supabase';
 import {
   DEFAULT_COMMERCIAL_SERVICE_CATALOG,
   normalizeCommercialServiceCatalog,
@@ -161,6 +168,8 @@ class AdminModuleErrorBoundary extends React.Component<
 export type AdminModuleTab =
   | 'overview'
   | 'game-world'
+  | 'equipment'
+  | 'welcome-wheel'
   | 'users'
   | 'leagues'
   | 'xp-economy'
@@ -174,6 +183,8 @@ export type AdminModuleTab =
 export const SUPER_ADMIN_MODULES: Array<{ id: AdminModuleTab; label: string }> = [
   { id: 'overview', label: 'Genel Ticari Bakış' },
   { id: 'game-world', label: 'Oyun Dünyası Kontrol Merkezi' },
+  { id: 'equipment', label: 'Kılıç & Kalkan Yönetimi' },
+  { id: 'welcome-wheel', label: 'Hoş Geldin Çarkı & Kampanya' },
   { id: 'users', label: 'Kullanıcı Yönetimi' },
   { id: 'leagues', label: 'Lig ve Sezon Yönetimi' },
   { id: 'xp-economy', label: 'XP Ekonomi ve Kural Yönetimi' },
@@ -1103,6 +1114,8 @@ export function SuperAdminCenterView({
   const MODULE_TABS: Array<{ id: AdminModuleTab; label: string; icon: React.ReactNode; badge?: number }> = [
     { id: 'overview', label: 'Genel Ticari Bakış', icon: <Crown className="w-4 h-4" /> },
     { id: 'game-world', label: 'Oyun Dünyası Kontrol Merkezi', icon: <Sparkles className="w-4 h-4 text-[#0F766E]" /> },
+    { id: 'equipment', label: 'Kılıç & Kalkan Yönetimi', icon: <Swords className="w-4 h-4 text-[#D97706]" /> },
+    { id: 'welcome-wheel', label: 'Hoş Geldin Çarkı & Kampanya', icon: <Gift className="w-4 h-4 text-[#10B981]" /> },
     { id: 'users', label: 'Kullanıcı Yönetimi', icon: <Users className="w-4 h-4" /> },
     { id: 'leagues', label: 'Lig ve Sezon Yönetimi', icon: <Trophy className="w-4 h-4 text-[#D97706]" /> },
     { id: 'xp-economy', label: 'XP Ekonomi ve Kural Yönetimi', icon: <Award className="w-4 h-4 text-[#0F766E]" /> },
@@ -1798,6 +1811,115 @@ export function SuperAdminCenterView({
                     );
                   })()}
                 </div>
+
+                {/* Manual Sword & Shield Grant Override for Student Card */}
+                {selectedUser.role === 'student' && (() => {
+                  const gwNorm = normalizeGameWorldConfig(gameWorldConfig);
+                  const eqItems = mergeCharacterCatalog(
+                    gwNorm.characterCatalog,
+                    gwNorm.deletedEquipmentIds
+                  ).filter(
+                    (i) => (i.slot === 'weapon' || i.slot === 'shield') && i.visualVariant !== 'none'
+                  );
+                  const currentGrants = gwNorm.manualEquipmentGrants?.[selectedUser.id] || [];
+                  const toggleGrant = async (itemId: string) => {
+                    setBusyKey(`eq-grant-${itemId}`);
+                    try {
+                      const nextSet = new Set(currentGrants);
+                      if (nextSet.has(itemId)) nextSet.delete(itemId);
+                      else nextSet.add(itemId);
+                      const nextGrantsMap: Record<string, string[]> = {
+                        ...(gwNorm.manualEquipmentGrants || {}),
+                      };
+                      if (nextSet.size === 0) delete nextGrantsMap[selectedUser.id];
+                      else nextGrantsMap[selectedUser.id] = Array.from(nextSet);
+                      const nextGw = {
+                        ...gwNorm,
+                        manualEquipmentGrants: nextGrantsMap,
+                      };
+                      const res = await saveGameWorldConfigByAdmin({
+                        actorId,
+                        actorEmail,
+                        actorName,
+                        previousConfig: gwNorm,
+                        nextConfig: nextGw,
+                        reason: `${selectedUser.full_name} için manuel Kılıç/Kalkan yetkisi güncellendi.`,
+                        changedSectionLabels: ['Manuel Kılıç & Kalkan Yetkisi'],
+                      });
+                      const { data: sess } = await supabase.auth.getSession();
+                      if (sess?.session?.access_token) {
+                        await fetch('/api/equipment/catalog', {
+                          method: 'PUT',
+                          headers: {
+                            'Content-Type': 'application/json',
+                            Authorization: `Bearer ${sess.session.access_token}`,
+                          },
+                          body: JSON.stringify({
+                            items: eqItems,
+                            deletedEquipmentIds: gwNorm.deletedEquipmentIds || [],
+                            manualEquipmentGrants: nextGrantsMap,
+                          }),
+                        }).catch(() => {});
+                      }
+                      if (res.ok) {
+                        await onRefreshCommercial();
+                        setFeedback({
+                          type: 'success',
+                          text: `${selectedUser.full_name} için manuel ekipman yetkisi güncellendi.`,
+                        });
+                      } else {
+                        setFeedback({
+                          type: 'error',
+                          text: res.error || 'Ekipman yetkisi güncellenemedi.',
+                        });
+                      }
+                    } finally {
+                      setBusyKey(null);
+                    }
+                  };
+                  return (
+                    <div className="pt-3 border-t border-[#F3F4F6] space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-[#111827] flex items-center gap-1.5">
+                          <Swords className="w-3.5 h-3.5 text-[#D97706]" />
+                          Manuel Kılıç &amp; Kalkan Yetkisi
+                        </span>
+                        <span className="text-[10px] font-bold text-[#0F766E]">
+                          {currentGrants.length} Açık
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-1.5 max-h-48 overflow-y-auto">
+                        {eqItems.map((eq) => {
+                          const isGranted = currentGrants.includes(eq.id);
+                          return (
+                            <button
+                              key={eq.id}
+                              type="button"
+                              disabled={busyKey === `eq-grant-${eq.id}`}
+                              onClick={() => void toggleGrant(eq.id)}
+                              className={`px-2.5 py-1.5 rounded-xl border text-left flex items-center justify-between gap-2 text-[11px] transition ${
+                                isGranted
+                                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-bold'
+                                  : 'bg-[#F9FAFB] border-[#E5E7EB] text-[#374151] hover:border-[#0F766E]/50'
+                              }`}
+                            >
+                              <span className="truncate">{eq.name}</span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold shrink-0 ${
+                                  isGranted
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-slate-200 text-slate-700'
+                                }`}
+                              >
+                                {isGranted ? 'Geri Al' : 'Kilidi Aç'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
               </>
             )}
           </div>
@@ -3762,6 +3884,21 @@ export function SuperAdminCenterView({
           onFeedback={setFeedback}
         />
       )}
+
+      {/* MODULE: EQUIPMENT MANAGEMENT (SWORDS & SHIELDS LIVE SYNC) */}
+      {activeModule === 'equipment' && (
+        <AdminEquipmentManagerTab
+          actorId={actorId}
+          actorEmail={actorEmail}
+          actorName={actorName}
+          gameWorldConfig={gameWorldConfig}
+          allProfiles={allProfiles}
+          onRefreshCommercial={onRefreshCommercial}
+        />
+      )}
+
+      {/* MODULE: FIRST-VISIT WELCOME WHEEL & COUPON CAMPAIGN ENGINE */}
+      {activeModule === 'welcome-wheel' && <AdminWelcomeWheelTab />}
 
       {/* MODULE: LEAGUES & SEASONS */}
       {activeModule === 'leagues' && (
