@@ -541,7 +541,10 @@ export function embedWelcomeCouponInNote(
 export interface LocalWelcomeWheelState {
   dismissed?: boolean;
   spun?: boolean;
+  nextSpinAt?: string;
   code?: string;
+  segmentId?: string;
+  sealId?: string;
   segmentLabel?: string;
   description?: string;
   expiresAt?: string;

@@ -1527,7 +1527,7 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
         onSwitchModal={(next) => setActiveLegalModal(next)}
       />
 
-      {/* SABİT (FLOATING) WHATSAPP RANDEVU BUTONU */}
+      {/* SABİT (FLOATING) WHATSAPP RANDEVU BUTONU (SAĞ ALT) */}
       <a
         href={WHATSAPP_APPOINTMENT_URL}
         target="_blank"
