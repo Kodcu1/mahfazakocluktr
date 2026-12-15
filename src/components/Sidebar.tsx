@@ -35,6 +35,7 @@ import {
   User,
   Wallet,
   Package,
+  Scale,
 } from 'lucide-react';
 import { CoachProfile, StudentProfile, UserRole } from '../types';
 import { CoachSectionTab } from './coach/CoachDashboardView';
@@ -59,6 +60,7 @@ export type ActiveTab =
   | 'kahraman-merkezi'
   | 'krallik-haritasi'
   | 'gorev-maceralar'
+  | 'kuzgun-arena'
   | 'envanterim'
   | 'odul-sandiklarim'
   | 'rozetler-basarilar'
@@ -116,6 +118,7 @@ export interface FantasyNavItemConfig {
     | 'kahraman-merkezi'
     | 'krallik-haritasi'
     | 'gorev-maceralar'
+    | 'kuzgun-arena'
     | 'envanterim'
     | 'odul-sandiklarim'
     | 'odul-magazasi'
@@ -144,6 +147,7 @@ export const FANTASY_NAV_ITEMS: FantasyNavItemConfig[] = [
   { id: 'kahraman-merkezi', label: 'Kahraman Merkezi', iconName: 'user' },
   { id: 'krallik-haritasi', label: 'Krallık Haritası', iconName: 'map' },
   { id: 'gorev-maceralar', label: 'Görevler ve Maceralar', iconName: 'swords' },
+  { id: 'kuzgun-arena', label: 'Kuzgun Arenası', iconName: 'swords' },
   { id: 'envanterim', label: 'Envanterim', iconName: 'backpack' },
   { id: 'odul-sandiklarim', label: 'Ödül Sandıklarım', iconName: 'chest' },
   { id: 'odul-magazasi', label: 'Ödül ve Karakter Mağazası', iconName: 'gift' },
@@ -438,6 +442,7 @@ interface SidebarProps {
   activeCoachSection?: CoachSectionTab;
   activeAccountSubTab?: AccountBillingSubTab;
   unreadMessageCount?: number;
+  pendingDuelInvitesCount?: number;
   pendingClaimsCount?: number;
   unreadNotificationsCount?: number;
   isSuperAdmin?: boolean;
@@ -461,6 +466,8 @@ function renderAdminModuleIcon(moduleId: AdminModuleTab) {
       return <Crown className="w-4 h-4 text-[#D97706]" />;
     case 'game-world':
       return <Sparkles className="w-4 h-4 text-[#0F766E]" />;
+    case 'kuzgun-arena':
+      return <Swords className="w-4 h-4 text-[#5B21B6]" />;
     case 'equipment':
       return <Swords className="w-4 h-4 text-[#D97706]" />;
     case 'welcome-wheel':
@@ -475,6 +482,8 @@ function renderAdminModuleIcon(moduleId: AdminModuleTab) {
       return <Layers className="w-4 h-4" />;
     case 'coaching-box':
       return <Package className="w-4 h-4 text-[#0F766E]" />;
+    case 'yokatlas-legal':
+      return <Scale className="w-4 h-4 text-[#5B21B6]" />;
     case 'bank':
       return <Landmark className="w-4 h-4" />;
     case 'payments':
@@ -495,6 +504,7 @@ export function Sidebar({
   activeCoachSection = 'kontrol',
   activeAccountSubTab,
   unreadMessageCount = 0,
+  pendingDuelInvitesCount = 0,
   pendingClaimsCount = 0,
   unreadNotificationsCount = 0,
   isSuperAdmin = false,
@@ -796,6 +806,10 @@ export function Sidebar({
                   const isActive =
                     activeTab === item.id ||
                     (item.id === 'odul-magazasi' && activeTab === 'odul-taleplerim');
+                  const badge =
+                    item.id === 'kuzgun-arena' && pendingDuelInvitesCount > 0
+                      ? pendingDuelInvitesCount
+                      : undefined;
                   return (
                     <NavItem
                       key={item.id}
@@ -803,6 +817,7 @@ export function Sidebar({
                       label={item.label}
                       active={isActive}
                       collapsed={collapsed}
+                      badge={badge}
                       onClick={() => onSelectTab(item.id)}
                     />
                   );

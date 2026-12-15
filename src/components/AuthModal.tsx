@@ -23,6 +23,9 @@ import {
   Package,
   MapPin,
   Gift,
+  CreditCard,
+  ExternalLink,
+  Target,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
@@ -69,6 +72,14 @@ import {
   uploadPaymentReceiptFile,
 } from '../services/commercialService';
 import { WizardExamTrackPrefill } from '../config/netCalculatorConfig';
+import {
+  DEFAULT_LEGAL_AND_SHOPIER_SETTINGS,
+  getPackageShopierUrl,
+  LegalAndShopierSettings,
+  LegalModalType,
+  normalizeLegalAndShopierSettings,
+} from '../config/legalAndShopierConfig';
+import { LegalDocumentModal } from './LegalDocumentModal';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -160,6 +171,13 @@ export function AuthModal({
   const [demoGateRole, setDemoGateRole] = useState<UserRole | null>(null);
   const [demoPasswordInput, setDemoPasswordInput] = useState('');
   const [demoPasswordError, setDemoPasswordError] = useState<string | null>(null);
+  const [legalSettings, setLegalSettings] = useState<LegalAndShopierSettings>(
+    DEFAULT_LEGAL_AND_SHOPIER_SETTINGS
+  );
+  const [activeLegalModal, setActiveLegalModal] = useState<LegalModalType | null>(null);
+  const [distanceSalesAccepted, setDistanceSalesAccepted] = useState(false);
+  const [step3PaymentMethod, setStep3PaymentMethod] = useState<'iban' | 'shopier'>('iban');
+  const [targetGoalSummary, setTargetGoalSummary] = useState('');
 
   const verifyInviteCode = async (code: string) => {
     const trimmed = code.trim().toUpperCase();
@@ -225,6 +243,8 @@ export function AuthModal({
     setDemoPasswordError(null);
     setAppliedCouponSummary(null);
     setCouponValidation(null);
+    setDistanceSalesAccepted(false);
+    setStep3PaymentMethod('iban');
     const autoCoupon = (initialCouponCode || getActiveStoredWelcomeCouponCode() || '')
       .trim()
       .toUpperCase();
@@ -240,15 +260,23 @@ export function AuthModal({
       const isFreeSelected =
         preselectedPlan.planKey === 'student_free' || preselectedPlan.planKey === 'coach_free';
       setSelectedPlanOption(isFreeSelected ? 'free' : 'landing_plan');
+      setTargetGoalSummary('');
     } else if (initialExamTrack) {
       setRole('student');
       setExamType(initialExamTrack.examType);
       if (initialExamTrack.boxField) {
         setPreselectedBoxField(initialExamTrack.boxField);
       }
+      const combinedGoal =
+        initialExamTrack.targetSummaryLabel ||
+        [initialExamTrack.targetUniversity, initialExamTrack.targetDepartment]
+          .filter(Boolean)
+          .join(' — ');
+      setTargetGoalSummary(combinedGoal);
       setSelectedPlanOption('coaching_base');
     } else {
       setSelectedPlanOption('free');
+      setTargetGoalSummary('');
     }
     if (initialInviteCode) {
       setInviteCodeInput(initialInviteCode.trim().toUpperCase());
@@ -293,6 +321,20 @@ export function AuthModal({
         }
       } catch {
         // ignore if RLS blocks unauthenticated read
+      }
+      try {
+        const legalResp = await fetch('/api/public/legal-shopier-settings');
+        if (legalResp.ok) {
+          const legalJson = (await legalResp.json()) as {
+            ok?: boolean;
+            settings?: Partial<LegalAndShopierSettings>;
+          };
+          if (active && legalJson.ok && legalJson.settings) {
+            setLegalSettings(normalizeLegalAndShopierSettings(legalJson.settings));
+          }
+        }
+      } catch {
+        // default legal settings kept
       }
     })();
     return () => {
@@ -518,6 +560,15 @@ export function AuthModal({
                 full_name: fullName.trim(),
                 exam_type: examType,
                 role: 'student' as const,
+                ...(targetGoalSummary.trim()
+                  ? { target_goal: targetGoalSummary.trim() }
+                  : {}),
+                ...(initialExamTrack?.targetUniversity
+                  ? { target_university: initialExamTrack.targetUniversity }
+                  : {}),
+                ...(initialExamTrack?.targetDepartment
+                  ? { target_department: initialExamTrack.targetDepartment }
+                  : {}),
               };
 
         const { data, error: err } = await supabase.auth.signUp({
@@ -941,117 +992,299 @@ export function AuthModal({
             </div>
           )}
 
-          {mode === 'register' && role === 'student' && studentWizardStep === 3 ? (
-            <div className="space-y-4 text-xs">
-              <div className="p-4 rounded-2xl bg-[#F0FDFA] border border-[#99F6E4] space-y-1.5">
-                <div className="flex items-center gap-2 font-extrabold text-sm text-[#0F766E]">
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Hesabınız Oluşturuldu</span>
-                </div>
-                {createdOrder ? (
-                  <div className="space-y-1.5">
-                    <p className="text-[#111827] leading-relaxed">
-                      <strong>{createdOrder.reference_code}</strong> referans kodlu{' '}
-                      <strong>{formatPlanPrice(createdOrder.amount)}</strong> tutarındaki Havale/EFT
-                      talebiniz kaydedildi. Paketiniz dekont onayı sonrası aktifleşecektir.
-                    </p>
-                    {appliedCouponSummary && (
-                      <div className="p-2.5 rounded-xl bg-white border border-emerald-200 text-[11px] space-y-0.5 tabular-nums">
-                        <div className="flex justify-between text-slate-600">
-                          <span>Ara Toplam</span>
-                          <span>{formatPlanPrice(appliedCouponSummary.originalSubtotalTry)}</span>
-                        </div>
-                        <div className="flex justify-between font-bold text-[#0F766E]">
-                          <span>Hoş Geldin Kuponu ({appliedCouponSummary.code})</span>
-                          <span>-{formatPlanPrice(appliedCouponSummary.discountTry)}</span>
-                        </div>
-                        <div className="flex justify-between font-extrabold text-[#111827] pt-1 border-t border-slate-100">
-                          <span>Ödenecek Net Tutar</span>
-                          <span>{formatPlanPrice(createdOrder.amount)}</span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-[#111827] leading-relaxed">
-                    Seçtiğiniz paket bilgileri kaydedildi. Paneldeki{' '}
-                    <strong>Paketlerim &amp; Yükseltme</strong> alanından Havale/EFT talebinizi
-                    tamamlayabilirsiniz.
-                  </p>
-                )}
-              </div>
+          {mode === 'register' && role === 'student' && studentWizardStep === 3 ? (() => {
+            const shopierPackageId = activeOrderPlanId || createdOrder?.plan_key || '';
+            const activeShopierUrl = getPackageShopierUrl(legalSettings, shopierPackageId);
+            const effectiveMethod = activeShopierUrl ? step3PaymentMethod : 'iban';
 
-              {paymentSettings.iban && (
-                <div className="p-4 rounded-2xl bg-[#F9FAFB] border border-[#E5E7EB] space-y-2.5">
-                  <div className="flex items-center gap-2 font-bold text-[#111827]">
-                    <Landmark className="w-4 h-4 text-[#0F766E]" />
-                    <span>Resmi Havale / EFT Hesap Bilgileri</span>
+            return (
+              <div className="space-y-4 text-xs">
+                <div className="p-4 rounded-2xl bg-[#F0FDFA] border border-[#99F6E4] space-y-1.5">
+                  <div className="flex items-center gap-2 font-extrabold text-sm text-[#0F766E]">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Hesabınız Oluşturuldu</span>
                   </div>
-                  <div className="text-[11px] text-[#6B7280]">
-                    <div>Banka: <strong className="text-[#111827]">{paymentSettings.bank_name}</strong></div>
-                    <div>Alıcı: <strong className="text-[#111827]">{paymentSettings.account_holder}</strong></div>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-white border border-[#E5E7EB] flex items-center justify-between gap-2">
-                    <span className="font-mono font-bold text-[#111827] break-all">
-                      {paymentSettings.iban}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyText(paymentSettings.iban, 'wiz-iban')}
-                      className="px-2.5 py-1 rounded-lg bg-[#0F766E] text-white font-bold shrink-0 inline-flex items-center gap-1"
-                    >
-                      {copiedKey === 'wiz-iban' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                      Kopyala
-                    </button>
-                  </div>
-                  {createdOrder && (
-                    <div className="p-2.5 rounded-xl bg-white border border-[#E5E7EB] flex items-center justify-between gap-2">
-                      <span>Açıklama Kodu: <strong className="font-mono">{createdOrder.reference_code}</strong></span>
-                      <button
-                        type="button"
-                        onClick={() => handleCopyText(createdOrder.reference_code, 'wiz-ref')}
-                        className="text-[#0F766E] font-bold"
-                      >
-                        {copiedKey === 'wiz-ref' ? 'Kopyalandı' : 'Kodu Kopyala'}
-                      </button>
+                  {createdOrder ? (
+                    <div className="space-y-1.5">
+                      <p className="text-[#111827] leading-relaxed">
+                        <strong>{createdOrder.reference_code}</strong> referans kodlu{' '}
+                        <strong>{formatPlanPrice(createdOrder.amount)}</strong> tutarındaki sipariş
+                        kaydınız oluşturuldu. Ödemenizi tamamlayıp onayladığınızda paketiniz
+                        aktifleşecektir.
+                      </p>
+                      {appliedCouponSummary && (
+                        <div className="p-2.5 rounded-xl bg-white border border-emerald-200 text-[11px] space-y-0.5 tabular-nums">
+                          <div className="flex justify-between text-slate-600">
+                            <span>Ara Toplam</span>
+                            <span>{formatPlanPrice(appliedCouponSummary.originalSubtotalTry)}</span>
+                          </div>
+                          <div className="flex justify-between font-bold text-[#0F766E]">
+                            <span>Hoş Geldin Kuponu ({appliedCouponSummary.code})</span>
+                            <span>-{formatPlanPrice(appliedCouponSummary.discountTry)}</span>
+                          </div>
+                          <div className="flex justify-between font-extrabold text-[#111827] pt-1 border-t border-slate-100">
+                            <span>Ödenecek Net Tutar</span>
+                            <span>{formatPlanPrice(createdOrder.amount)}</span>
+                          </div>
+                        </div>
+                      )}
                     </div>
+                  ) : (
+                    <p className="text-[#111827] leading-relaxed">
+                      Seçtiğiniz paket bilgileri kaydedildi. Paneldeki{' '}
+                      <strong>Paketlerim &amp; Yükseltme</strong> alanından ödemenizi
+                      tamamlayabilirsiniz.
+                    </p>
                   )}
                 </div>
-              )}
 
-              {createdOrder && pendingSessionUser?.hasSession && !receiptUploadedOk && (
-                <label className="block w-full py-2.5 px-4 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white font-bold text-center cursor-pointer transition">
-                  {uploadingReceipt ? 'Dekont Yükleniyor...' : 'Şimdi Dekont Yükle (PDF/JPG/PNG)'}
+                {/* Payment Method Switcher — Shopier shown ONLY when configured for this package */}
+                {activeShopierUrl && (
+                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F3F4F6] border border-[#E5E7EB]">
+                    <button
+                      type="button"
+                      onClick={() => setStep3PaymentMethod('iban')}
+                      className={`py-2 px-2.5 rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1.5 ${
+                        effectiveMethod === 'iban'
+                          ? 'bg-white text-[#111827] border border-[#E5E7EB] shadow-xs'
+                          : 'text-[#6B7280] hover:text-[#111827]'
+                      }`}
+                    >
+                      <Landmark className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+                      <span>IBAN / Havale</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStep3PaymentMethod('shopier')}
+                      className={`py-2 px-2.5 rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1.5 ${
+                        effectiveMethod === 'shopier'
+                          ? 'bg-white text-[#111827] border border-[#E5E7EB] shadow-xs'
+                          : 'text-[#6B7280] hover:text-[#111827]'
+                      }`}
+                    >
+                      <CreditCard className="w-3.5 h-3.5 text-[#5B21B6] shrink-0" />
+                      <span>Kredi Kartı (Shopier)</span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Mandatory Legal Consent Checkbox (Step 3) */}
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#F7F8FC] border border-slate-200 text-[11px] text-[#334155] cursor-pointer select-none">
                   <input
-                    type="file"
-                    accept=".pdf,image/jpeg,image/png"
-                    className="hidden"
-                    disabled={uploadingReceipt}
+                    type="checkbox"
+                    checked={distanceSalesAccepted}
                     onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      void handleUploadWizardReceipt(f);
+                      setDistanceSalesAccepted(e.target.checked);
+                      if (e.target.checked) setError(null);
                     }}
+                    className="mt-0.5 rounded border-slate-300 accent-[#0F766E]"
                   />
+                  <span className="leading-relaxed">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setActiveLegalModal('mesafeli_satis');
+                      }}
+                      className="font-bold text-[#0F172A] underline decoration-[#5B21B6] underline-offset-2 hover:text-[#5B21B6]"
+                    >
+                      Mesafeli Satış Sözleşmesi&apos;ni
+                    </button>{' '}
+                    ve{' '}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setActiveLegalModal('iptal_iade');
+                      }}
+                      className="font-bold text-[#0F172A] underline decoration-[#5B21B6] underline-offset-2 hover:text-[#5B21B6]"
+                    >
+                      İptal/İade Koşulları&apos;nı
+                    </button>{' '}
+                    okudum, onaylıyorum.
+                  </span>
                 </label>
-              )}
 
-              {receiptUploadedOk && (
-                <div className="p-3 rounded-xl bg-[#F0FDFA] border border-[#99F6E4] text-[#0F766E] font-bold text-center">
-                  Dekontunuz yüklendi ve inceleme sırasına alındı.
-                </div>
-              )}
+                {effectiveMethod === 'shopier' && activeShopierUrl ? (
+                  <div className="p-4 rounded-2xl bg-[#F9FAFB] border border-[#E5E7EB] space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 font-bold text-[#111827]">
+                        <CreditCard className="w-4 h-4 text-[#5B21B6]" />
+                        <span>Kredi Kartı ile Öde (Shopier / Güvenli Link)</span>
+                      </div>
+                    </div>
 
-              <button
-                type="button"
-                onClick={handleProceedAfterMatchNotice}
-                className="w-full py-3 rounded-xl bg-[#111827] hover:bg-[#1F2937] text-white font-bold text-xs flex items-center justify-center gap-2 transition"
-              >
-                <span>Panele Devam Et</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          ) : matchNotice && !matchNotice.ok ? (
+                    {/* Visa / Mastercard / Troy badges */}
+                    <div className="flex flex-wrap items-center gap-2 text-[10px] font-black tracking-wider">
+                      <span className="px-2.5 py-1 rounded-md bg-white border border-slate-200 text-[#1A1F71]">
+                        VISA
+                      </span>
+                      <span className="px-2.5 py-1 rounded-md bg-white border border-slate-200 text-[#EB001B]">
+                        Mastercard
+                      </span>
+                      <span className="px-2.5 py-1 rounded-md bg-white border border-slate-200 text-[#00A3E0]">
+                        TROY
+                      </span>
+                      <span className="text-[#64748B] font-semibold tracking-normal">
+                        256-bit SSL Güvenli Ödeme
+                      </span>
+                    </div>
+
+                    {createdOrder && (
+                      <div className="p-2.5 rounded-xl bg-white border border-[#E5E7EB] flex items-center justify-between gap-2">
+                        <span>
+                          Sipariş Referans Kodu:{' '}
+                          <strong className="font-mono">{createdOrder.reference_code}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyText(createdOrder.reference_code, 'wiz-ref-shopier')}
+                          className="text-[#5B21B6] font-bold"
+                        >
+                          {copiedKey === 'wiz-ref-shopier' ? 'Kopyalandı' : 'Kodu Kopyala'}
+                        </button>
+                      </div>
+                    )}
+
+                    {distanceSalesAccepted ? (
+                      <a
+                        href={activeShopierUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full py-3 px-4 rounded-xl bg-[#5B21B6] hover:bg-[#4C1D95] text-white font-bold text-xs flex items-center justify-center gap-2 transition"
+                      >
+                        <span>Güvenli Kart Ödemesine Geç</span>
+                        <ExternalLink className="w-4 h-4" />
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setError(
+                            "Ödemeye geçmek için Mesafeli Satış Sözleşmesi ve İptal/İade Koşulları onay kutusunu işaretlemeniz gerekir."
+                          )
+                        }
+                        className="w-full py-3 px-4 rounded-xl bg-slate-200 text-slate-600 font-bold text-xs flex items-center justify-center gap-2 cursor-not-allowed"
+                      >
+                        <span>Güvenli Kart Ödemesine Geç (Önce Sözleşmeyi Onaylayın)</span>
+                        <ExternalLink className="w-4 h-4" />
+                      </button>
+                    )}
+
+                    <p className="text-[11px] text-[#475569] leading-relaxed bg-white p-3 rounded-xl border border-slate-200">
+                      {legalSettings.shopierPostPaymentNote}
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    {paymentSettings.iban && (
+                      <div className="p-4 rounded-2xl bg-[#F9FAFB] border border-[#E5E7EB] space-y-2.5">
+                        <div className="flex items-center gap-2 font-bold text-[#111827]">
+                          <Landmark className="w-4 h-4 text-[#0F766E]" />
+                          <span>Resmi Havale / EFT Hesap Bilgileri</span>
+                        </div>
+                        <div className="text-[11px] text-[#6B7280]">
+                          <div>
+                            Banka: <strong className="text-[#111827]">{paymentSettings.bank_name}</strong>
+                          </div>
+                          <div>
+                            Alıcı:{' '}
+                            <strong className="text-[#111827]">{paymentSettings.account_holder}</strong>
+                          </div>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-white border border-[#E5E7EB] flex items-center justify-between gap-2">
+                          <span className="font-mono font-bold text-[#111827] break-all">
+                            {paymentSettings.iban}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyText(paymentSettings.iban, 'wiz-iban')}
+                            className="px-2.5 py-1 rounded-lg bg-[#0F766E] text-white font-bold shrink-0 inline-flex items-center gap-1"
+                          >
+                            {copiedKey === 'wiz-iban' ? (
+                              <Check className="w-3 h-3" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                            Kopyala
+                          </button>
+                        </div>
+                        {createdOrder && (
+                          <div className="p-2.5 rounded-xl bg-white border border-[#E5E7EB] flex items-center justify-between gap-2">
+                            <span>
+                              Açıklama Kodu:{' '}
+                              <strong className="font-mono">{createdOrder.reference_code}</strong>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyText(createdOrder.reference_code, 'wiz-ref')}
+                              className="text-[#0F766E] font-bold"
+                            >
+                              {copiedKey === 'wiz-ref' ? 'Kopyalandı' : 'Kodu Kopyala'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {createdOrder && pendingSessionUser?.hasSession && !receiptUploadedOk && (
+                      <label
+                        onClick={(e) => {
+                          if (!distanceSalesAccepted) {
+                            e.preventDefault();
+                            setError(
+                              "Dekont yüklemeden önce Mesafeli Satış Sözleşmesi ve İptal/İade Koşulları'nı onaylamanız gerekir."
+                            );
+                          }
+                        }}
+                        className={`block w-full py-2.5 px-4 rounded-xl font-bold text-center transition ${
+                          distanceSalesAccepted
+                            ? 'bg-[#0F766E] hover:bg-[#115E59] text-white cursor-pointer'
+                            : 'bg-slate-200 text-slate-600 cursor-not-allowed'
+                        }`}
+                      >
+                        {uploadingReceipt ? 'Dekont Yükleniyor...' : 'Şimdi Dekont Yükle (PDF/JPG/PNG)'}
+                        <input
+                          type="file"
+                          accept=".pdf,image/jpeg,image/png"
+                          className="hidden"
+                          disabled={uploadingReceipt || !distanceSalesAccepted}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            void handleUploadWizardReceipt(f);
+                          }}
+                        />
+                      </label>
+                    )}
+
+                    {receiptUploadedOk && (
+                      <div className="p-3 rounded-xl bg-[#F0FDFA] border border-[#99F6E4] text-[#0F766E] font-bold text-center">
+                        Dekontunuz yüklendi ve inceleme sırasına alındı.
+                      </div>
+                    )}
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!distanceSalesAccepted) {
+                      setError(
+                        "Devam etmek için Mesafeli Satış Sözleşmesi'ni ve İptal/İade Koşulları'nı onaylamanız gerekir."
+                      );
+                      return;
+                    }
+                    handleProceedAfterMatchNotice();
+                  }}
+                  className="w-full py-3 rounded-xl bg-[#111827] hover:bg-[#1F2937] text-white font-bold text-xs flex items-center justify-center gap-2 transition"
+                >
+                  <span>Panele Devam Et</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            );
+          })() : matchNotice && !matchNotice.ok ? (
             <div className="space-y-4">
               <div className="p-4 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] space-y-2.5">
                 <div className="flex items-start gap-3">
@@ -1455,6 +1688,20 @@ export function AuthModal({
                   </div>
                 )}
 
+                {targetGoalSummary && role === 'student' && (
+                  <div className="p-3 rounded-xl bg-[#F7F8FC] border border-[#5B21B6]/25 flex items-start gap-2.5 text-xs">
+                    <Target className="w-4 h-4 text-[#5B21B6] shrink-0 mt-0.5" />
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#5B21B6]">
+                        Seçilen Akademik Hedef ({initialExamTrack?.trackLabel || examType})
+                      </div>
+                      <div className="font-bold text-[#0F172A] break-words">
+                        {targetGoalSummary}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -1675,9 +1922,28 @@ export function AuthModal({
                   className="mt-0.5 rounded border-[#E5E7EB] accent-[#0F766E]"
                 />
                 <span>
-                  <strong className="text-[#111827]">KVKK Aydınlatma Metni</strong> ve{' '}
-                  <strong className="text-[#111827]">Kullanım Koşulları</strong>&apos;nı kabul
-                  ediyorum.
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setActiveLegalModal('kvkk');
+                    }}
+                    className="font-bold text-[#111827] underline underline-offset-2 hover:text-[#5B21B6]"
+                  >
+                    KVKK Aydınlatma Metni
+                  </button>{' '}
+                  ve{' '}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setActiveLegalModal('mesafeli_satis');
+                    }}
+                    className="font-bold text-[#111827] underline underline-offset-2 hover:text-[#5B21B6]"
+                  >
+                    Kullanım &amp; Mesafeli Satış Koşulları
+                  </button>
+                  &apos;nı kabul ediyorum.
                 </span>
               </label>
             )}
@@ -1818,6 +2084,13 @@ export function AuthModal({
           </div>
         </div>
       )}
+
+      <LegalDocumentModal
+        activeModal={activeLegalModal}
+        settings={legalSettings}
+        onClose={() => setActiveLegalModal(null)}
+        onSwitchModal={(next) => setActiveLegalModal(next)}
+      />
     </div>
   );
 }

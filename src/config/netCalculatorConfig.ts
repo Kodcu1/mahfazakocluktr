@@ -42,6 +42,9 @@ export interface WizardExamTrackPrefill {
   examType: 'YKS' | 'LGS' | 'KPSS';
   boxField?: CoachingBoxField;
   trackLabel: string;
+  targetUniversity?: string;
+  targetDepartment?: string;
+  targetSummaryLabel?: string;
 }
 
 export const NET_CALCULATOR_EXAM_META: Record<

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Calculator, RotateCcw } from 'lucide-react';
 import {
   calculateSectionSummary,
@@ -15,15 +15,18 @@ import {
   YKS_AYT_FIELD_OPTIONS,
   YksAytField,
 } from '../config/netCalculatorConfig';
+import { LiveCalculatorSnapshot } from '../config/targetDepartmentSimulatorConfig';
 
 interface PublicNetCalculatorSectionProps {
   onOpenWizardWithTrack: (track: WizardExamTrackPrefill) => void;
+  onSummaryChange?: (snapshot: LiveCalculatorSnapshot) => void;
 }
 
 const EXAM_TABS: NetCalculatorExam[] = ['YKS', 'LGS', 'KPSS'];
 
 export function PublicNetCalculatorSection({
   onOpenWizardWithTrack,
+  onSummaryChange,
 }: PublicNetCalculatorSectionProps) {
   const [activeExam, setActiveExam] = useState<NetCalculatorExam>('YKS');
   const [yksField, setYksField] = useState<YksAytField>('EA');
@@ -65,6 +68,21 @@ export function PublicNetCalculatorSection({
   );
 
   const hasAnyInput = grandTotal.totalCorrect > 0 || grandTotal.totalWrong > 0;
+
+  useEffect(() => {
+    if (!onSummaryChange) return;
+    const sectionNets: Record<string, number> = {};
+    for (const item of sectionSummaries) {
+      sectionNets[item.section.id] = item.summary.totalNet;
+    }
+    onSummaryChange({
+      exam: activeExam,
+      yksField,
+      sectionNets,
+      totalNet: grandTotal.totalNet,
+      hasInput: hasAnyInput,
+    });
+  }, [onSummaryChange, activeExam, yksField, sectionSummaries, grandTotal.totalNet, hasAnyInput]);
 
   const handleCountChange = (
     subjectId: string,

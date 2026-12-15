@@ -30,6 +30,7 @@ import {
   Plus,
   Swords,
   Gift,
+  Scale,
 } from 'lucide-react';
 import {
   AdminManagedProfile,
@@ -68,6 +69,8 @@ import { AdminXpEconomyAuditModule } from './AdminXpEconomyAuditModule';
 import { AdminGameWorldControlCenter } from './AdminGameWorldControlCenter';
 import { AdminEquipmentManagerTab } from './AdminEquipmentManagerTab';
 import { AdminWelcomeWheelTab } from './AdminWelcomeWheelTab';
+import { AdminKuzgunArenaTab } from './AdminKuzgunArenaTab';
+import { AdminYokAtlasAndLegalTab } from './AdminYokAtlasAndLegalTab';
 import { mergeCharacterCatalog } from '../../config/fantasyAcademyCatalog';
 import { normalizeGameWorldConfig } from '../../config/leagueAndXpConfig';
 import { supabase } from '../../lib/supabase';
@@ -168,6 +171,7 @@ class AdminModuleErrorBoundary extends React.Component<
 export type AdminModuleTab =
   | 'overview'
   | 'game-world'
+  | 'kuzgun-arena'
   | 'equipment'
   | 'welcome-wheel'
   | 'users'
@@ -175,6 +179,7 @@ export type AdminModuleTab =
   | 'xp-economy'
   | 'plans'
   | 'coaching-box'
+  | 'yokatlas-legal'
   | 'bank'
   | 'payments'
   | 'announcements'
@@ -183,6 +188,7 @@ export type AdminModuleTab =
 export const SUPER_ADMIN_MODULES: Array<{ id: AdminModuleTab; label: string }> = [
   { id: 'overview', label: 'Genel Ticari Bakış' },
   { id: 'game-world', label: 'Oyun Dünyası Kontrol Merkezi' },
+  { id: 'kuzgun-arena', label: 'Kuzgun Arenası Yönetimi' },
   { id: 'equipment', label: 'Kılıç & Kalkan Yönetimi' },
   { id: 'welcome-wheel', label: 'Hoş Geldin Çarkı & Kampanya' },
   { id: 'users', label: 'Kullanıcı Yönetimi' },
@@ -190,6 +196,7 @@ export const SUPER_ADMIN_MODULES: Array<{ id: AdminModuleTab; label: string }> =
   { id: 'xp-economy', label: 'XP Ekonomi ve Kural Yönetimi' },
   { id: 'plans', label: 'Paket & Hizmet Yönetimi' },
   { id: 'coaching-box', label: 'Koçluk Kutusu & Kargo Takibi' },
+  { id: 'yokatlas-legal', label: 'YÖK Atlas & Yasal / Shopier' },
   { id: 'bank', label: 'Banka & IBAN Ayarları' },
   { id: 'payments', label: 'Ödeme Talepleri & Dekontlar' },
   { id: 'announcements', label: 'Toplu Duyuru Merkezi' },
@@ -1114,6 +1121,7 @@ export function SuperAdminCenterView({
   const MODULE_TABS: Array<{ id: AdminModuleTab; label: string; icon: React.ReactNode; badge?: number }> = [
     { id: 'overview', label: 'Genel Ticari Bakış', icon: <Crown className="w-4 h-4" /> },
     { id: 'game-world', label: 'Oyun Dünyası Kontrol Merkezi', icon: <Sparkles className="w-4 h-4 text-[#0F766E]" /> },
+    { id: 'kuzgun-arena', label: 'Kuzgun Arenası Yönetimi', icon: <Swords className="w-4 h-4 text-[#5B21B6]" /> },
     { id: 'equipment', label: 'Kılıç & Kalkan Yönetimi', icon: <Swords className="w-4 h-4 text-[#D97706]" /> },
     { id: 'welcome-wheel', label: 'Hoş Geldin Çarkı & Kampanya', icon: <Gift className="w-4 h-4 text-[#10B981]" /> },
     { id: 'users', label: 'Kullanıcı Yönetimi', icon: <Users className="w-4 h-4" /> },
@@ -1125,6 +1133,11 @@ export function SuperAdminCenterView({
       label: 'Koçluk Kutusu & Kargo Takibi',
       icon: <Package className="w-4 h-4 text-[#0F766E]" />,
       badge: metrics.preparingBoxCount,
+    },
+    {
+      id: 'yokatlas-legal',
+      label: 'YÖK Atlas & Yasal / Shopier',
+      icon: <Scale className="w-4 h-4 text-[#5B21B6]" />,
     },
     { id: 'bank', label: 'Banka & IBAN Ayarları', icon: <Landmark className="w-4 h-4" /> },
     {
@@ -3897,8 +3910,14 @@ export function SuperAdminCenterView({
         />
       )}
 
+      {/* MODULE: KUZGUN ARENASI MANAGEMENT */}
+      {activeModule === 'kuzgun-arena' && <AdminKuzgunArenaTab allProfiles={allProfiles} />}
+
       {/* MODULE: FIRST-VISIT WELCOME WHEEL & COUPON CAMPAIGN ENGINE */}
       {activeModule === 'welcome-wheel' && <AdminWelcomeWheelTab />}
+
+      {/* MODULE: YÖK ATLAS DATA & LEGAL / SHOPIER SETTINGS */}
+      {activeModule === 'yokatlas-legal' && <AdminYokAtlasAndLegalTab />}
 
       {/* MODULE: LEAGUES & SEASONS */}
       {activeModule === 'leagues' && (

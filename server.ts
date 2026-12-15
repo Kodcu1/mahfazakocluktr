@@ -46,6 +46,8 @@ import type {
   WelcomeWheelCampaign,
   WelcomeWheelFunnelStats,
 } from './src/types.ts';
+import { registerKuzgunArenaRoutes } from './src/server/kuzgunArenaRoutes.ts';
+import { registerYokAtlasAndLegalRoutes } from './src/server/yokAtlasAndLegalRoutes.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
@@ -2750,6 +2752,24 @@ async function startServer() {
         .sort((a, b) => Date.parse(b.issuedAt) - Date.parse(a.issuedAt))
         .slice(0, 60),
     });
+  });
+
+  // ==========================================================================
+  // KUZGUN ARENASI — SAME-COACH 1v1 DUEL ARENA & SUPER ADMIN API
+  // ==========================================================================
+  registerKuzgunArenaRoutes(app, {
+    verifySupabaseBearerUser,
+    getSupabasePublicConfig,
+    persistSystemAnnouncementJson,
+  });
+
+  // ==========================================================================
+  // YÖK ATLAS PROGRAMS & LEGAL / SHOPIER SETTINGS API
+  // ==========================================================================
+  registerYokAtlasAndLegalRoutes(app, {
+    verifySupabaseBearerUser,
+    getSupabasePublicConfig,
+    persistSystemAnnouncementJson,
   });
 
   // Frontend Vite Dev Middleware or Static Production Dist

@@ -92,6 +92,7 @@ const STUDENT_CENTER_TITLES: Partial<Record<ActiveTab, { title: string; breadcru
   'karakter-atolyesi': { title: 'Kahraman Merkezi', breadcrumb: 'Kahraman Merkezi' },
   'krallik-haritasi': { title: 'Krallık Haritası (9 Bölge)', breadcrumb: 'Krallık Haritası' },
   'gorev-maceralar': { title: 'Görevler ve Maceralar', breadcrumb: 'Görevler ve Maceralar' },
+  'kuzgun-arena': { title: 'Kuzgun Arenası', breadcrumb: 'Kuzgun Arenası' },
   envanterim: { title: 'Envanterim', breadcrumb: 'Envanterim' },
   'odul-sandiklarim': { title: 'Ödül Sandıklarım', breadcrumb: 'Ödül Sandıklarım' },
   'rozetler-basarilar': { title: 'Rozetler ve Başarılar', breadcrumb: 'Rozetler ve Başarılar' },

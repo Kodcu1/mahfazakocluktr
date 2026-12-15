@@ -44,7 +44,19 @@ import {
   SubscriptionPlan,
 } from '../types';
 import { WizardExamTrackPrefill } from '../config/netCalculatorConfig';
+import { LiveCalculatorSnapshot } from '../config/targetDepartmentSimulatorConfig';
 import { PublicNetCalculatorSection } from './PublicNetCalculatorSection';
+import { TargetDepartmentSimulatorSection } from './TargetDepartmentSimulatorSection';
+import { LegalDocumentModal } from './LegalDocumentModal';
+import {
+  buildTelHref,
+  buildWhatsAppHref,
+  DEFAULT_LEGAL_AND_SHOPIER_SETTINGS,
+  hasPublicTaxInfo,
+  LegalAndShopierSettings,
+  LegalModalType,
+  normalizeLegalAndShopierSettings,
+} from '../config/legalAndShopierConfig';
 
 const WHATSAPP_APPOINTMENT_URL =
   'https://wa.me/905539879931?text=Merhaba%2C%20Mahfaza%20Ko%C3%A7luk%20i%C3%A7in%20%C3%BCcretsiz%20birebir%20akademik%20analiz%20ve%20%C3%B6n%20g%C3%B6r%C3%BC%C5%9Fme%20randevusu%20almak%20istiyorum.';
@@ -111,6 +123,12 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
   const [showcaseField, setShowcaseField] = useState<CoachingBoxField>('SAY');
   const [activeTabFeature, setActiveTabFeature] = useState<'student' | 'coach'>('student');
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+  const [liveCalculatorSnapshot, setLiveCalculatorSnapshot] =
+    useState<LiveCalculatorSnapshot | null>(null);
+  const [legalSettings, setLegalSettings] = useState<LegalAndShopierSettings>(
+    DEFAULT_LEGAL_AND_SHOPIER_SETTINGS
+  );
+  const [activeLegalModal, setActiveLegalModal] = useState<LegalModalType | null>(null);
 
   useEffect(() => {
     if (propPlans && propPlans.length > 0) {
@@ -125,6 +143,16 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
         setLivePlans(mergeWithCanonicalPlans(fetched));
       }
     });
+    void fetch('/api/public/legal-shopier-settings')
+      .then((resp) => (resp.ok ? resp.json() : null))
+      .then((json: { ok?: boolean; settings?: Partial<LegalAndShopierSettings> } | null) => {
+        if (mounted && json?.ok && json.settings) {
+          setLegalSettings(normalizeLegalAndShopierSettings(json.settings));
+        }
+      })
+      .catch(() => {
+        // Default legal settings stay active
+      });
     return () => {
       mounted = false;
     };
@@ -342,7 +370,7 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-8 items-center">
           <div className="lg:col-span-6 space-y-8">
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0F766E]/10 border border-[#0F766E]/20 text-[#0F766E] text-xs font-bold tracking-wide">
-              <Sparkles className="w-3.5 h-3.5" /> LGS · YKS · KPSS 2.0 Akıllı Akademik Koçluk
+              <Sparkles className="w-3.5 h-3.5" /> LGS · YKS · KPSS Akıllı Akademik Koçluk
             </div>
 
             <h1
@@ -503,6 +531,13 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
 
       {/* C2. YKS • LGS • KPSS NET HESAPLAMA ARACI */}
       <PublicNetCalculatorSection
+        onOpenWizardWithTrack={(track) => onOpenAuth('register', undefined, track)}
+        onSummaryChange={setLiveCalculatorSnapshot}
+      />
+
+      {/* C3. HEDEF BÖLÜM & NET SİMÜLATÖRÜ */}
+      <TargetDepartmentSimulatorSection
+        liveCalculatorSnapshot={liveCalculatorSnapshot}
         onOpenWizardWithTrack={(track) => onOpenAuth('register', undefined, track)}
       />
 
@@ -1381,31 +1416,76 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
             </div>
 
             <div className="space-y-2.5">
-              <div className="text-xs font-bold text-white uppercase tracking-wider">Yasal &amp; İletişim</div>
-              <span className="block">KVKK Aydınlatma Metni</span>
-              <span className="block">Kullanım Koşulları</span>
-              <a
-                href="mailto:mahfaza.co@gmail.com"
-                className="block hover:text-white transition"
-              >
-                mahfaza.co@gmail.com
-              </a>
-              <a
-                href={CONTACT_PHONE_HREF}
-                className="inline-flex items-center gap-2 text-white/90 hover:text-[#10B981] font-semibold transition tabular-nums"
-              >
-                <Phone className="w-3.5 h-3.5 text-[#10B981]" />
-                <span>{CONTACT_PHONE_DISPLAY}</span>
-              </a>
-              <a
-                href={WHATSAPP_APPOINTMENT_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 text-[#10B981] hover:text-[#34D399] font-semibold transition"
-              >
-                <WhatsAppIcon className="w-3.5 h-3.5" />
-                <span>WhatsApp Ücretsiz Ön Görüşme</span>
-              </a>
+              <div className="text-xs font-bold text-white uppercase tracking-wider">
+                Yasal Bilgiler &amp; İletişim
+              </div>
+              <div className="space-y-1 text-white/80">
+                <div className="font-bold text-white">{legalSettings.providerName}</div>
+                <div className="text-white/65">{legalSettings.providerCity}</div>
+                {hasPublicTaxInfo(legalSettings) && (
+                  <div className="text-[11px] text-white/65">
+                    {[legalSettings.taxOffice, legalSettings.taxNumber].filter(Boolean).join(' · ')}
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-1.5 space-y-1.5 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setActiveLegalModal('mesafeli_satis')}
+                  className="block text-left hover:text-white transition underline-offset-4 hover:underline"
+                >
+                  Mesafeli Satış Sözleşmesi
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveLegalModal('iptal_iade')}
+                  className="block text-left hover:text-white transition underline-offset-4 hover:underline"
+                >
+                  İptal ve İade Koşulları
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveLegalModal('kvkk')}
+                  className="block text-left hover:text-white transition underline-offset-4 hover:underline"
+                >
+                  Gizlilik ve KVKK Aydınlatma Metni
+                </button>
+              </div>
+
+              <div className="pt-1.5 space-y-1.5 border-t border-white/10">
+                <a
+                  href={`mailto:${legalSettings.providerEmail}`}
+                  className="block hover:text-white transition"
+                >
+                  {legalSettings.providerEmail}
+                </a>
+                {legalSettings.providerPhone && (
+                  <a
+                    href={buildTelHref(legalSettings.providerPhone) || CONTACT_PHONE_HREF}
+                    className="inline-flex items-center gap-2 text-white/90 hover:text-[#10B981] font-semibold transition tabular-nums"
+                  >
+                    <Phone className="w-3.5 h-3.5 text-[#10B981]" />
+                    <span>{legalSettings.providerPhone}</span>
+                  </a>
+                )}
+                <a
+                  href={
+                    (legalSettings.providerPhone &&
+                      buildWhatsAppHref(
+                        legalSettings.providerPhone,
+                        'Merhaba, Mahfaza Koçluk hakkında bilgi almak istiyorum.'
+                      )) ||
+                    WHATSAPP_APPOINTMENT_URL
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 text-[#10B981] hover:text-[#34D399] font-semibold transition"
+                >
+                  <WhatsAppIcon className="w-3.5 h-3.5" />
+                  <span>WhatsApp Ücretsiz Ön Görüşme</span>
+                </a>
+              </div>
             </div>
           </div>
 
@@ -1438,6 +1518,14 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
           </div>
         </div>
       </footer>
+
+      {/* YASAL SÖZLEŞMELER & KVKK MODALI (GİRİŞ GEREKTİRMEZ) */}
+      <LegalDocumentModal
+        activeModal={activeLegalModal}
+        settings={legalSettings}
+        onClose={() => setActiveLegalModal(null)}
+        onSwitchModal={(next) => setActiveLegalModal(next)}
+      />
 
       {/* SABİT (FLOATING) WHATSAPP RANDEVU BUTONU */}
       <a

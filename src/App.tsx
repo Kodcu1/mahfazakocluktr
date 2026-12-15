@@ -4,6 +4,7 @@ import { LeagueCrestSvg } from './components/common/LeagueCrests';
 import { LandingPage } from './components/LandingPage';
 import { AuthModal } from './components/AuthModal';
 import { WizardExamTrackPrefill } from './config/netCalculatorConfig';
+import { KuzgunArenaView } from './components/game/KuzgunArenaView';
 import {
   Sidebar,
   ActiveTab,
@@ -254,6 +255,7 @@ const STUDENT_CENTER_TABS = new Set<ActiveTab>([
   'karakter-atolyesi',
   'krallik-haritasi',
   'gorev-maceralar',
+  'kuzgun-arena',
   'envanterim',
   'odul-sandiklarim',
   'rozetler-basarilar',
@@ -807,6 +809,7 @@ export default function App() {
   const [initialExamTrack, setInitialExamTrack] = useState<WizardExamTrackPrefill | null>(null);
   const [initialInviteCode, setInitialInviteCode] = useState<string | null>(null);
   const [welcomeCouponCode, setWelcomeCouponCode] = useState<string | null>(null);
+  const [pendingDuelInvitesCount, setPendingDuelInvitesCount] = useState<number>(0);
 
   useEffect(() => {
     let code: string | null = null;
@@ -828,6 +831,38 @@ export default function App() {
       setAuthModalOpen(true);
     }
   }, []);
+
+  useEffect(() => {
+    if (!user || user.isDemo || activeRole !== 'student') {
+      setPendingDuelInvitesCount(0);
+      return;
+    }
+    let cancelled = false;
+    const syncPendingInvites = async () => {
+      try {
+        const { data } = await supabase.auth.getSession();
+        const token = data.session?.access_token;
+        if (!token || cancelled) return;
+        const resp = await fetch('/api/duels/lobby', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const json = await resp.json().catch(() => null);
+        if (!cancelled && resp.ok && json?.ok) {
+          setPendingDuelInvitesCount(Number(json.pendingInviteCount || 0));
+        }
+      } catch {
+        // ignore silent background badge refresh errors
+      }
+    };
+    void syncPendingInvites();
+    const interval = setInterval(() => {
+      void syncPendingInvites();
+    }, 60000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [user?.id, user?.isDemo, activeRole]);
   const [activeTab, setActiveTab] = useState<ActiveTab>('oyun-dunyasi');
   const [studentStudySubTab, setStudentStudySubTab] = useState<StudyFocusSubTab>('logs');
   const [studentExamSubTab, setStudentExamSubTab] = useState<ExamsDevelopmentSubTab>('exams');
@@ -2155,6 +2190,7 @@ export default function App() {
       case 'karakter-atolyesi':
       case 'krallik-haritasi':
       case 'gorev-maceralar':
+      case 'kuzgun-arena':
       case 'envanterim':
       case 'odul-sandiklarim':
       case 'rozetler-basarilar':
@@ -7320,6 +7356,7 @@ export default function App() {
         activeCoachSection={coachSection}
         activeAccountSubTab={accountSubTab}
         unreadMessageCount={unreadMessageCount}
+        pendingDuelInvitesCount={pendingDuelInvitesCount}
         pendingClaimsCount={effectivePendingClaimsCount}
         unreadNotificationsCount={unreadNotificationsCount}
         isSuperAdmin={isSuperAdminSession}
@@ -7775,6 +7812,36 @@ export default function App() {
                   gameWorldConfig={commercial.gameWorldConfig}
                   onToggleTask={handleToggleTask}
                   onNavigate={navigateTo}
+                />
+              )}
+
+              {activeTab === 'kuzgun-arena' && (
+                <KuzgunArenaView
+                  student={student}
+                  isDemoSession={Boolean(user?.isDemo)}
+                  onNavigate={navigateTo}
+                  onPendingInviteCountChange={setPendingDuelInvitesCount}
+                  onRefreshXp={(updatedSpendableXp) => {
+                    if (typeof updatedSpendableXp === 'number' && Number.isFinite(updatedSpendableXp)) {
+                      const nextVal = Math.max(0, Math.floor(updatedSpendableXp));
+                      spendableXpRef.current = nextVal;
+                      setSpendableXp(nextVal);
+                    }
+                    void refreshCommercial();
+                    if (supabase && user && !user.isDemo) {
+                      void supabase
+                        .from('profiles')
+                        .select('xp')
+                        .eq('id', user.id)
+                        .maybeSingle()
+                        .then(({ data }) => {
+                          if (data && typeof data.xp === 'number') {
+                            spendableXpRef.current = data.xp;
+                            setSpendableXp(data.xp);
+                          }
+                        });
+                    }
+                  }}
                 />
               )}
 
