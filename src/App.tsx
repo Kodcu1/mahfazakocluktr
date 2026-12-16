@@ -5,6 +5,7 @@ import { LandingPage } from './components/LandingPage';
 import { AuthModal } from './components/AuthModal';
 import { WizardExamTrackPrefill } from './config/netCalculatorConfig';
 import { KuzgunArenaView } from './components/game/KuzgunArenaView';
+import { fetchPendingDuelInviteCountWithFallback } from './services/kuzgunArenaClientService';
 import {
   Sidebar,
   ActiveTab,
@@ -843,12 +844,9 @@ export default function App() {
         const { data } = await supabase.auth.getSession();
         const token = data.session?.access_token;
         if (!token || cancelled) return;
-        const resp = await fetch('/api/duels/lobby', {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const json = await resp.json().catch(() => null);
-        if (!cancelled && resp.ok && json?.ok) {
-          setPendingDuelInvitesCount(Number(json.pendingInviteCount || 0));
+        const count = await fetchPendingDuelInviteCountWithFallback(token);
+        if (!cancelled && typeof count === 'number') {
+          setPendingDuelInvitesCount(count);
         }
       } catch {
         // ignore silent background badge refresh errors

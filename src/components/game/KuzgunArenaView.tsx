@@ -27,12 +27,20 @@ import {
   KuzgunPeerSummary,
   KuzgunPlayableQuestion,
   KuzgunQuestionCount,
-  KuzgunRepetitionPolicy,
   KuzgunSecondsPerQuestion,
   KuzgunSelectionMode,
   KuzgunSubjectId,
   resolveKuzgunPeersUiState,
 } from '../../config/kuzgunArenaConfig';
+import {
+  acceptKuzgunDuelWithFallback,
+  completeChallengerDuelWithFallback,
+  fetchKuzgunLobbyWithFallback,
+  KuzgunLobbyPayload,
+  rejectKuzgunDuelWithFallback,
+  startKuzgunDuelSessionWithFallback,
+  submitOpponentDuelWithFallback,
+} from '../../services/kuzgunArenaClientService';
 
 interface KuzgunArenaViewProps {
   student: StudentProfile;
@@ -42,46 +50,7 @@ interface KuzgunArenaViewProps {
   onRefreshXp?: (updatedSpendableXp?: number | null) => void;
 }
 
-interface LobbyResponse {
-  ok: boolean;
-  error?: string;
-  settings: {
-    enabled: boolean;
-    allowManualSelection: boolean;
-    allowWheelSelection: boolean;
-    allowedQuestionCounts: KuzgunQuestionCount[];
-    allowedSecondsPerQuestion: KuzgunSecondsPerQuestion[];
-    allowedStakeOptions: number[];
-    allowCustomStake?: boolean;
-    maxStakeXp: number | null;
-    repetitionPolicy?: KuzgunRepetitionPolicy;
-    repetitionCooldownDays?: number;
-    dailyStakedDuelLimit: number;
-    dailySameOpponentStakedLimit: number;
-    inviteExpiryHours: number;
-    activeSubjects: KuzgunSubjectId[];
-  };
-  me: {
-    id: string;
-    coach_id: string | null;
-    full_name: string;
-    xp: number;
-    spendable_xp: number;
-    is_restricted: boolean;
-    wins: number;
-    losses: number;
-    ties: number;
-    today_staked_used: number;
-  };
-  peers: KuzgunPeerSummary[];
-  peersStatus?: 'no_coach' | 'ok' | 'error';
-  peersError?: string | null;
-  incomingInvites: KuzgunDuelRecord[];
-  outgoingPending: KuzgunDuelRecord[];
-  history: KuzgunDuelRecord[];
-  pendingInviteCount: number;
-  subjectQuestionCounts: Record<string, number>;
-}
+type LobbyResponse = KuzgunLobbyPayload;
 
 interface ActiveMatchState {
   role: 'challenger' | 'opponent';
@@ -328,15 +297,16 @@ export function KuzgunArenaView({
     }
 
     try {
-      const resp = await fetch('/api/duels/lobby', {
-        headers: { Authorization: `Bearer ${token}` },
+      const lobbyRes = await fetchKuzgunLobbyWithFallback({
+        token,
+        fallbackStudent: student,
       });
-      const json = (await resp.json().catch(() => null)) as LobbyResponse | null;
-      if (!resp.ok || !json?.ok) {
+      if (!lobbyRes.ok) {
         setLobbyError(
-          json?.error || 'Sınıf arkadaşları yüklenirken bir sorun oluştu. Lütfen tekrar deneyin.'
+          lobbyRes.error || 'Sınıf arkadaşları yüklenirken bir sorun oluştu. Lütfen tekrar deneyin.'
         );
       } else {
+        const json = lobbyRes.data;
         setLobby(json);
         onPendingInviteCountChange?.(json.pendingInviteCount || 0);
         if (json.settings.activeSubjects.length > 0) {
@@ -362,7 +332,8 @@ export function KuzgunArenaView({
           setSelectionMode('wheel');
         }
       }
-    } catch {
+    } catch (err) {
+      console.error('[KuzgunArena] loadLobby unexpected error:', err);
       setLobbyError('Sınıf arkadaşları yüklenirken bir sorun oluştu. Lütfen tekrar deneyin.');
     } finally {
       setLoading(false);
@@ -405,22 +376,15 @@ export function KuzgunArenaView({
         }
 
         if (match.role === 'challenger') {
-          const resp = await fetch('/api/duels/complete-challenger', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({
-              draftId: match.draftId,
-              answers: finalAnswers,
-              totalTimeMs,
-            }),
+          const json = await completeChallengerDuelWithFallback({
+            token,
+            draftId: match.draftId || '',
+            answers: finalAnswers,
+            totalTimeMs,
           });
-          const json = await resp.json().catch(() => null);
-          if (!resp.ok || !json?.ok) {
+          if (!json.ok || !json.duel) {
             recordFailure(
-              json?.error || 'Düello sonucu veritabanına kaydedilemedi. Lütfen tekrar deneyin.'
+              json.error || 'Düello sonucu veritabanına kaydedilemedi. Lütfen tekrar deneyin.'
             );
             return;
           }
@@ -428,7 +392,7 @@ export function KuzgunArenaView({
           setMatchResult({
             mode: 'challenger_sent',
             duel: json.duel,
-            myScore: json.score,
+            myScore: json.score ?? 0,
             myTimeMs: totalTimeMs,
             breakdown: json.breakdown || [],
             questions: match.questions,
@@ -436,24 +400,15 @@ export function KuzgunArenaView({
           setActiveMatch(null);
           await loadLobby();
         } else {
-          const resp = await fetch(
-            `/api/duels/${encodeURIComponent(match.duelId || '')}/submit-opponent`,
-            {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${token}`,
-              },
-              body: JSON.stringify({
-                answers: finalAnswers,
-                totalTimeMs,
-              }),
-            }
-          );
-          const json = await resp.json().catch(() => null);
-          if (!resp.ok || !json?.ok) {
+          const json = await submitOpponentDuelWithFallback({
+            token,
+            duelId: match.duelId || '',
+            answers: finalAnswers,
+            totalTimeMs,
+          });
+          if (!json.ok || !json.duel) {
             recordFailure(
-              json?.error ||
+              json.error ||
                 'Düello sonucu ve XP transferi kaydedilemedi. Lütfen "Sonucu Tekrar Kaydet" ile yeniden deneyin.'
             );
             return;
@@ -462,7 +417,7 @@ export function KuzgunArenaView({
           setMatchResult({
             mode: 'duel_completed',
             duel: json.duel,
-            myScore: json.opponentScore,
+            myScore: json.opponentScore ?? 0,
             myTimeMs: totalTimeMs,
             breakdown: json.breakdown || [],
             questions: match.questions,
@@ -473,7 +428,8 @@ export function KuzgunArenaView({
           );
           await loadLobby();
         }
-      } catch {
+      } catch (err) {
+        console.error('[KuzgunArena] finishActiveMatch unexpected error:', err);
         recordFailure(
           'Düello gönderilirken bağlantı hatası oluştu. Lütfen "Sonucu Tekrar Kaydet" ile yeniden deneyin.'
         );
@@ -598,27 +554,26 @@ export function KuzgunArenaView({
         setStartingDuel(false);
         return;
       }
-      const resp = await fetch('/api/duels/start-session', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          opponentId: selectedOpponentId,
-          selectionMode,
-          subject: selectedSubject,
-          questionCount: selectedQuestionCount,
-          secondsPerQuestion: selectedSeconds,
-          stakeXp: selectedStakeXp,
-        }),
+      const json = await startKuzgunDuelSessionWithFallback({
+        token,
+        opponentId: selectedOpponentId,
+        selectionMode,
+        subject: selectedSubject,
+        questionCount: selectedQuestionCount,
+        secondsPerQuestion: selectedSeconds,
+        stakeXp: selectedStakeXp,
+        lobby,
       });
-      const json = await resp.json().catch(() => null);
-      if (!resp.ok || !json?.ok) {
-        setError(json?.error || 'Düello başlatılamadı.');
+      if (!json.ok || !json.subject) {
+        setError(json.error || 'Düello başlatılamadı.');
         setStartingDuel(false);
         return;
       }
+
+      const resolvedSubject = json.subject;
+      const resolvedQuestionCount = json.questionCount || selectedQuestionCount;
+      const resolvedSeconds = json.secondsPerQuestion || selectedSeconds;
+      const resolvedStake = typeof json.stakeXp === 'number' ? json.stakeXp : selectedStakeXp;
 
       const startMatchNow = () => {
         setCreateModalOpen(false);
@@ -628,14 +583,14 @@ export function KuzgunArenaView({
           role: 'challenger',
           draftId: json.draftId,
           opponentName: json.opponentName || selectedOpponent?.full_name || 'Rakip',
-          subject: json.subject,
-          questionCount: json.questionCount,
-          secondsPerQuestion: json.secondsPerQuestion,
-          stakeXp: json.stakeXp,
+          subject: resolvedSubject,
+          questionCount: resolvedQuestionCount,
+          secondsPerQuestion: resolvedSeconds,
+          stakeXp: resolvedStake,
           questions: json.questions || [],
           currentIndex: 0,
           answers: new Array((json.questions || []).length).fill(-1),
-          secondsLeft: json.secondsPerQuestion,
+          secondsLeft: resolvedSeconds,
           startedAtMs: Date.now(),
           submitting: false,
         });
@@ -643,11 +598,11 @@ export function KuzgunArenaView({
 
       if (selectionMode === 'wheel') {
         const subjects = lobby.settings.activeSubjects;
-        const landedIdx = Math.max(0, subjects.indexOf(json.subject));
+        const landedIdx = Math.max(0, subjects.indexOf(resolvedSubject));
         const sliceDeg = 360 / Math.max(1, subjects.length);
         const targetAngle = 360 - (landedIdx * sliceDeg + sliceDeg / 2);
         setWheelSpinning(true);
-        setWheelLandedSubject(json.subject);
+        setWheelLandedSubject(resolvedSubject);
         setWheelRotation((prev) => prev + 1080 + targetAngle - (prev % 360));
         setTimeout(() => {
           startMatchNow();
@@ -655,7 +610,8 @@ export function KuzgunArenaView({
       } else {
         startMatchNow();
       }
-    } catch {
+    } catch (err) {
+      console.error('[KuzgunArena] handleStartChallengerSession unexpected error:', err);
       setError('Düello başlatılırken bir hata oluştu.');
       setStartingDuel(false);
     }
@@ -667,13 +623,9 @@ export function KuzgunArenaView({
     try {
       const token = await getAuthToken();
       if (!token) return;
-      const resp = await fetch(`/api/duels/${encodeURIComponent(duel.id)}/accept`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const json = await resp.json().catch(() => null);
-      if (!resp.ok || !json?.ok) {
-        setError(json?.error || 'Düello daveti kabul edilemedi.');
+      const json = await acceptKuzgunDuelWithFallback({ token, duel });
+      if (!json.ok) {
+        setError(json.error || 'Düello daveti kabul edilemedi.');
         return;
       }
       setActiveMatch({
@@ -691,7 +643,8 @@ export function KuzgunArenaView({
         startedAtMs: Date.now(),
         submitting: false,
       });
-    } catch {
+    } catch (err) {
+      console.error('[KuzgunArena] handleAcceptInvite unexpected error:', err);
       setError('Düello kabul edilirken hata oluştu.');
     } finally {
       setBusyDuelId(null);
@@ -704,18 +657,15 @@ export function KuzgunArenaView({
     try {
       const token = await getAuthToken();
       if (!token) return;
-      const resp = await fetch(`/api/duels/${encodeURIComponent(duel.id)}/reject`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const json = await resp.json().catch(() => null);
-      if (!resp.ok || !json?.ok) {
-        setError(json?.error || 'Düello reddedilemedi.');
+      const json = await rejectKuzgunDuelWithFallback({ token, duelId: duel.id });
+      if (!json.ok) {
+        setError(json.error || 'Düello reddedilemedi.');
         return;
       }
       setActionMsg(json.message || 'Düello daveti reddedildi (0 XP değişikliği).');
       await loadLobby();
-    } catch {
+    } catch (err) {
+      console.error('[KuzgunArena] handleRejectInvite unexpected error:', err);
       setError('Reddetme işlemi sırasında hata oluştu.');
     } finally {
       setBusyDuelId(null);
