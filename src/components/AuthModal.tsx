@@ -28,6 +28,7 @@ import {
   Target,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { MahfazaLogoMark } from './common/MahfazaLogoMark';
 import {
   BillingTermMonths,
   CoachingBoxField,
@@ -902,8 +903,11 @@ export function AuthModal({
             <X className="w-4 h-4" />
           </button>
 
-          <div className="font-extrabold text-sm tracking-tight text-[#111827]">
-            MAHFAZA<span className="text-[#0F766E]">.CO</span>
+          <div className="inline-flex items-center gap-2 font-extrabold text-sm tracking-tight text-[#111827]">
+            <MahfazaLogoMark className="w-7 h-7 shrink-0" />
+            <span>
+              MAHFAZA<span className="text-[#10B981]">.CO</span>
+            </span>
           </div>
 
           <h2 className="text-xl font-extrabold mt-2 text-[#111827]">
@@ -1454,24 +1458,40 @@ export function AuthModal({
                       </div>
                     )}
 
-                    <div className="p-2.5 rounded-xl bg-white border border-[#99F6E4] space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <div className="font-bold text-[#111827]">
-                            {BILLING_TERM_META[preselectedTerm].label}
-                          </div>
-                          <div className="text-[10px] text-[#0F766E] font-semibold tabular-nums">
-                            ≈ {formatPlanPrice(preselectedBreakdown.monthlyEquivalent)} / ay
-                          </div>
+                    <div className="p-3 rounded-xl bg-white border border-[#99F6E4] space-y-1.5 tabular-nums">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="font-black text-base text-[#0F172A]">
+                            {formatPlanPrice(preselectedBreakdown.effectiveMonthlyPrice)}
+                          </span>
+                          <span className="text-[11px] font-semibold text-[#64748B]">/ ay</span>
                         </div>
-                        <div className="font-extrabold text-sm text-[#0F766E] tabular-nums">
+                        {preselectedTerm > 1 && preselectedBreakdown.discountPercent > 0 && (
+                          <span className="text-[10px] font-extrabold text-[#047857] bg-[#ECFDF5] border border-[#A7F3D0] px-1.5 py-0.5 rounded">
+                            %{preselectedBreakdown.discountPercent} İndirim
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between text-xs pt-1 border-t border-[#E2E8F0]">
+                        <span className="font-semibold text-[#475569]">
+                          {preselectedTerm === 1
+                            ? '1 Aylık Toplam Ödeme:'
+                            : `${preselectedTerm} Aylık Toplam Ödeme:`}
+                        </span>
+                        <span className="font-extrabold text-[#0F766E]">
                           {couponValidation?.valid
                             ? formatPlanPrice(couponValidation.finalTotalTry)
-                            : formatPlanPrice(preselectedBreakdown.totalPrice)}
-                        </div>
+                            : formatPlanPrice(preselectedBreakdown.finalPeriodPrice)}
+                        </span>
                       </div>
+                      {preselectedTerm > 1 && preselectedBreakdown.discountAmount > 0 && (
+                        <div className="flex items-center justify-between text-[11px] font-bold text-[#047857]">
+                          <span>Dönem Kazancı</span>
+                          <span>{formatPlanPrice(preselectedBreakdown.discountAmount)} dönem avantajı</span>
+                        </div>
+                      )}
                       {couponValidation?.valid && (
-                        <div className="flex items-center justify-between text-[11px] font-bold text-emerald-700 pt-1 border-t border-emerald-100 tabular-nums">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-emerald-700 pt-1 border-t border-emerald-100">
                           <span>Hoş Geldin İndirimi ({couponValidation.code})</span>
                           <span>-{formatPlanPrice(couponValidation.discountTry)}</span>
                         </div>

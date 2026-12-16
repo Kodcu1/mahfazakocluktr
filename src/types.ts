@@ -867,6 +867,9 @@ export interface SubscriptionPlan {
   price_6m?: number | null;
   price_9m?: number | null;
   price_12m?: number | null;
+  discount_3m_pct?: number | null;
+  discount_6m_pct?: number | null;
+  discount_12m_pct?: number | null;
   currency: string;
   max_students: number | null;
   task_limit: number | null;

@@ -84,6 +84,7 @@ import {
   addCalendarMonths,
   BILLING_TERM_META,
   BILLING_TERM_OPTIONS,
+  calculateDynamicPeriodPricing,
   COACHING_BOX_FIELD_OPTIONS,
   COACHING_BOX_STATUS_META,
   DEFAULT_ENTITLEMENTS,
@@ -2595,8 +2596,114 @@ export function SuperAdminCenterView({
                           onChange={(e) =>
                             updatePlanDraft(plan.plan_key, { tagline: e.target.value }, plan)
                           }
+                          placeholder="Paket alt başlığı..."
                           className="w-full rounded-xl border border-[#E5E7EB] px-3 py-2 text-xs text-[#111827] focus:outline-none focus:border-[#0F766E]"
                         />
+
+                        {/* Rozet & Sıralama */}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                          <div className="sm:col-span-2">
+                            <label className="block text-[#6B7280] font-semibold mb-1">
+                              Öne Çıkan Rozet (Opsiyonel)
+                            </label>
+                            <input
+                              type="text"
+                              value={draft.badge_label ?? ''}
+                              onChange={(e) =>
+                                updatePlanDraft(
+                                  plan.plan_key,
+                                  { badge_label: e.target.value || null },
+                                  plan
+                                )
+                              }
+                              placeholder="Örn: EN ÇOK TERCİH EDİLEN"
+                              className="w-full rounded-xl border border-[#E5E7EB] px-2.5 py-2 text-xs text-[#111827] focus:outline-none focus:border-[#0F766E]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[#6B7280] font-semibold mb-1">
+                              Görüntüleme Sırası
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              value={draft.sort_order ?? 1}
+                              onChange={(e) =>
+                                updatePlanDraft(
+                                  plan.plan_key,
+                                  { sort_order: Number(e.target.value) || 1 },
+                                  plan
+                                )
+                              }
+                              className="w-full rounded-xl border border-[#E5E7EB] px-2.5 py-2 text-xs text-[#111827] tabular-nums focus:outline-none focus:border-[#0F766E]"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Dönem İndirim Oranları (%) — Aylık Liste Fiyatı veya İndirim Değişince Otomatik Hesaplar */}
+                        {plan.plan_key !== 'student_free' && plan.plan_key !== 'coach_free' && (
+                          <div className="rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0] p-3 space-y-2 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-[#0F172A]">
+                                Otomatik Dönem İndirim Oranları (%)
+                              </span>
+                              <span className="text-[10px] font-semibold text-[#0F766E]">
+                                Liste fiyatı veya oran değişince dönem toplamları güncellenir
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-2">
+                              {(
+                                [
+                                  { term: 3 as BillingTermMonths, field: 'discount_3m_pct' as const, fallback: 10 },
+                                  { term: 6 as BillingTermMonths, field: 'discount_6m_pct' as const, fallback: 15 },
+                                  { term: 12 as BillingTermMonths, field: 'discount_12m_pct' as const, fallback: 20 },
+                                ] as const
+                              ).map(({ term, field, fallback }) => {
+                                const pctVal =
+                                  draft[field] !== undefined && draft[field] !== null
+                                    ? Number(draft[field])
+                                    : fallback;
+                                return (
+                                  <div key={field}>
+                                    <label className="block text-[11px] text-[#64748B] font-semibold mb-1">
+                                      {term} Ay İndirim (%)
+                                    </label>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={90}
+                                      step="1"
+                                      value={pctVal}
+                                      onChange={(e) => {
+                                        const nextPct = Math.min(90, Math.max(0, Number(e.target.value) || 0));
+                                        const monthlyBase = Number(
+                                          getPlanPriceForTerm(draft, 1) ?? draft.monthly_price ?? 0
+                                        );
+                                        const calc = calculateDynamicPeriodPricing(
+                                          monthlyBase,
+                                          term,
+                                          nextPct / 100
+                                        );
+                                        const patch: Partial<SubscriptionPlan> =
+                                          term === 3
+                                            ? { discount_3m_pct: nextPct, price_3m: calc.finalPeriodPrice }
+                                            : term === 6
+                                            ? { discount_6m_pct: nextPct, price_6m: calc.finalPeriodPrice }
+                                            : {
+                                                discount_12m_pct: nextPct,
+                                                price_12m: calc.finalPeriodPrice,
+                                                yearly_price: calc.finalPeriodPrice,
+                                              };
+                                        updatePlanDraft(plan.plan_key, patch, plan);
+                                      }}
+                                      className="w-full rounded-xl border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs text-[#111827] tabular-nums focus:outline-none focus:border-[#0F766E]"
+                                    />
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
 
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                           {(BILLING_TERM_OPTIONS as BillingTermMonths[]).map((term) => {
@@ -2605,7 +2712,7 @@ export function SuperAdminCenterView({
                             return (
                               <div key={term} className="space-y-1">
                                 <label className="block text-[#6B7280] font-semibold">
-                                  {term === 1 ? '1 Ay (₺)' : `${term} Aylık (₺)`}
+                                  {term === 1 ? '1 Ay Liste (₺)' : `${term} Ay Toplam (₺)`}
                                 </label>
                                 <input
                                   type="number"
@@ -2620,10 +2727,38 @@ export function SuperAdminCenterView({
                                   onChange={(e) => {
                                     const nextPrice =
                                       e.target.value === '' ? null : Number(e.target.value);
+                                    if (term === 1) {
+                                      const d3 = Number(draft.discount_3m_pct ?? 10) / 100;
+                                      const d6 = Number(draft.discount_6m_pct ?? 15) / 100;
+                                      const d12 = Number(draft.discount_12m_pct ?? 20) / 100;
+                                      const p3 =
+                                        nextPrice !== null && nextPrice > 0
+                                          ? calculateDynamicPeriodPricing(nextPrice, 3, d3).finalPeriodPrice
+                                          : null;
+                                      const p6 =
+                                        nextPrice !== null && nextPrice > 0
+                                          ? calculateDynamicPeriodPricing(nextPrice, 6, d6).finalPeriodPrice
+                                          : null;
+                                      const p12 =
+                                        nextPrice !== null && nextPrice > 0
+                                          ? calculateDynamicPeriodPricing(nextPrice, 12, d12).finalPeriodPrice
+                                          : null;
+                                      updatePlanDraft(
+                                        plan.plan_key,
+                                        {
+                                          price_1m: nextPrice,
+                                          monthly_price: nextPrice,
+                                          price_3m: p3,
+                                          price_6m: p6,
+                                          price_12m: p12,
+                                          yearly_price: p12,
+                                        },
+                                        plan
+                                      );
+                                      return;
+                                    }
                                     const patch: Partial<SubscriptionPlan> =
-                                      term === 1
-                                        ? { price_1m: nextPrice, monthly_price: nextPrice }
-                                        : term === 3
+                                      term === 3
                                         ? { price_3m: nextPrice }
                                         : term === 6
                                         ? { price_6m: nextPrice }
@@ -2632,15 +2767,36 @@ export function SuperAdminCenterView({
                                   }}
                                   className="w-full rounded-xl border border-[#E5E7EB] px-2.5 py-2 text-xs text-[#111827] tabular-nums disabled:bg-[#F9FAFB] focus:outline-none focus:border-[#0F766E]"
                                 />
-                                {!bd.isFree && bd.monthlyEquivalent !== null && (
-                                  <div className="text-[10px] text-[#0F766E] font-medium tabular-nums">
-                                    ≈ {formatPlanPrice(bd.monthlyEquivalent)}/ay
-                                    {bd.discountPercent > 0 ? ` · %${bd.discountPercent} ind.` : ''}
+                                {!bd.isFree && bd.effectiveMonthlyPrice !== null && (
+                                  <div className="text-[10px] text-[#0F766E] font-semibold tabular-nums leading-snug">
+                                    <div>{formatPlanPrice(bd.effectiveMonthlyPrice)}/ay</div>
+                                    {term > 1 && bd.discountAmount > 0 && (
+                                      <div className="text-[#047857]">
+                                        %{bd.discountPercent} · {formatPlanPrice(bd.discountAmount)} avantaj
+                                      </div>
+                                    )}
                                   </div>
                                 )}
                               </div>
                             );
                           })}
+                        </div>
+
+                        {/* Paket Özellik Maddeleri (Her Satır Bir Madde) */}
+                        <div className="space-y-1 text-xs">
+                          <label className="block text-[#6B7280] font-semibold">
+                            Paket Özellik Maddeleri (Her satır bir madde)
+                          </label>
+                          <textarea
+                            rows={4}
+                            value={(draft.features || []).join('\n')}
+                            onChange={(e) => {
+                              const nextLines = e.target.value.split('\n');
+                              updatePlanDraft(plan.plan_key, { features: nextLines }, plan);
+                            }}
+                            placeholder="Her satıra bir özellik yazın (Örn: Mahfaza Topluluk Erişimi)..."
+                            className="w-full rounded-xl border border-[#E5E7EB] px-3 py-2 text-xs text-[#111827] leading-relaxed focus:outline-none focus:border-[#0F766E]"
+                          />
                         </div>
 
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">

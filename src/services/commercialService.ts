@@ -62,10 +62,12 @@ import {
   DEFAULT_SUBSCRIPTION_PLANS,
   getDefaultFreePlanKey,
   getPlanPriceForTerm,
+  getPlanTermPricingBreakdown,
   getTermMonthsFromBillingPeriod,
   mergeWithCanonicalPlans,
   PAID_COACH_PLAN_KEYS,
   reconcilePlanWithCanonicalPricing,
+  sanitizePlanFeatures,
 } from './featureGate';
 import {
   applyTutoringCreditDeduction,
@@ -708,7 +710,20 @@ export async function createHavalePaymentRequest(params: {
     };
   }
 
-  const totalPrice = getPlanPriceForTerm(plan, termMonths);
+  // Always resolve authoritative plan pricing from live catalog / canonical defaults (never trust tampered client totals)
+  let authoritativePlan = reconcilePlanWithCanonicalPricing(plan);
+  try {
+    const livePlans = await loadPublicSubscriptionPlans();
+    const matched = livePlans.find((p) => p.plan_key === plan.plan_key);
+    if (matched) {
+      authoritativePlan = reconcilePlanWithCanonicalPricing(matched);
+    }
+  } catch {
+    // Fallback to reconciled canonical plan above
+  }
+
+  const authoritativeBreakdown = getPlanTermPricingBreakdown(authoritativePlan, termMonths);
+  const totalPrice = authoritativeBreakdown.finalPeriodPrice ?? getPlanPriceForTerm(authoritativePlan, termMonths);
   if (totalPrice === null || Number(totalPrice) <= 0) {
     return {
       ok: false,
@@ -719,11 +734,15 @@ export async function createHavalePaymentRequest(params: {
   const billingPeriod = billingTermToPeriod(termMonths);
   const referenceCode = generatePaymentReferenceCode();
   const effectiveAmount =
-    appliedCoupon && appliedCoupon.discountTry > 0 && appliedCoupon.finalTotalTry > 0
-      ? Math.max(1, Math.min(Number(totalPrice), Math.round(appliedCoupon.finalTotalTry)))
+    appliedCoupon && appliedCoupon.discountTry > 0
+      ? Math.max(1, Number(totalPrice) - Math.min(Number(totalPrice) - 1, Math.round(appliedCoupon.discountTry)))
       : Number(totalPrice);
   const finalNote = appliedCoupon
-    ? embedWelcomeCouponInNote(userNote?.trim() || '', appliedCoupon)
+    ? embedWelcomeCouponInNote(userNote?.trim() || '', {
+        ...appliedCoupon,
+        originalSubtotalTry: Number(totalPrice),
+        finalTotalTry: effectiveAmount,
+      })
     : userNote?.trim() || '';
 
   try {
@@ -961,6 +980,11 @@ export async function savePlanCatalogByAdmin(params: {
 
   const normalizedPlan: SubscriptionPlan = reconcilePlanWithCanonicalPricing({
     ...plan,
+    badge_label:
+      plan.badge_label !== undefined && plan.badge_label !== null
+        ? plan.badge_label.trim() || null
+        : plan.badge_label,
+    features: sanitizePlanFeatures(plan.features),
     monthly_price: resolved1m,
     price_1m: resolved1m,
     yearly_price: resolved12m,
@@ -1011,6 +1035,7 @@ export async function savePlanCatalogByAdmin(params: {
           exam_limit: normalizedPlan.exam_limit,
           proof_storage_mb: normalizedPlan.proof_storage_mb,
           active: normalizedPlan.active,
+          sort_order: normalizedPlan.sort_order ?? 1,
         })
         .eq('plan_key', normalizedPlan.plan_key);
     }
@@ -1064,6 +1089,11 @@ export async function savePlanCatalogByAdmin(params: {
         price_3m: normalizedPlan.price_3m ?? null,
         price_6m: normalizedPlan.price_6m ?? null,
         price_12m: resolved12m ?? null,
+        discount_3m_pct: normalizedPlan.discount_3m_pct ?? null,
+        discount_6m_pct: normalizedPlan.discount_6m_pct ?? null,
+        discount_12m_pct: normalizedPlan.discount_12m_pct ?? null,
+        badge_label: normalizedPlan.badge_label ?? null,
+        sort_order: normalizedPlan.sort_order ?? null,
         max_students: normalizedPlan.max_students,
         active: normalizedPlan.active,
       },

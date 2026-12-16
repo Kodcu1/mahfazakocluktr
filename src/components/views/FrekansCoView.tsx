@@ -1250,7 +1250,7 @@ export function FrekansCoView({
         p.id === post.id ? { ...p, shares_count: (p.shares_count || 0) + 1 } : p
       )
     );
-    showToast(`Bağlantı kopyalandı: frekans.co/p/${post.id}`);
+    showToast(`Bağlantı kopyalandı: mahfaza.co/p/${post.id}`);
   };
 
   const handleRepostPost = (post: FrekansPost) => {
@@ -2417,7 +2417,7 @@ export function FrekansCoView({
                     {currentUser.full_name}
                   </div>
                   <div className="text-xs text-[#6B7280] truncate">
-                    frekans.co/@{currentUser.username}
+                    mahfaza.co/@{currentUser.username}
                   </div>
                 </div>
               </button>
@@ -2874,7 +2874,7 @@ export function FrekansCoView({
             if (isLiveMode) {
               void persistFrekansReelShare(reel.id, nextShares);
             }
-            showToast(`Reels bağlantısı kopyalandı: frekans.co/reel/${reel.id}`);
+            showToast(`Reels bağlantısı kopyalandı: mahfaza.co/reel/${reel.id}`);
           }}
           onAddReelComment={(reelId, txt) => handleAddComment(reelId, txt)}
           onCreateReel={async (newReel, newlyUploadedUrls): Promise<PersistResult> => {

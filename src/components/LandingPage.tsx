@@ -48,6 +48,7 @@ import { LiveCalculatorSnapshot } from '../config/targetDepartmentSimulatorConfi
 import { PublicNetCalculatorSection } from './PublicNetCalculatorSection';
 import { TargetDepartmentSimulatorSection } from './TargetDepartmentSimulatorSection';
 import { LegalDocumentModal } from './LegalDocumentModal';
+import { MahfazaLogoMark } from './common/MahfazaLogoMark';
 import {
   buildTelHref,
   buildWhatsAppHref,
@@ -207,13 +208,11 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-8">
           <a
             href="#"
-            className="text-xl font-black tracking-tight text-[#111827] whitespace-nowrap shrink-0 flex items-center gap-2"
+            className="text-xl font-black tracking-tight text-[#111827] whitespace-nowrap shrink-0 flex items-center gap-2.5"
           >
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#0F766E] to-[#14B8A6] flex items-center justify-center text-white font-bold shadow-sm shadow-[#0F766E]/30">
-              M
-            </div>
+            <MahfazaLogoMark className="w-9 h-9 shrink-0 drop-shadow-xs" />
             <span>
-              MAHFAZA<span className="text-[#0F766E]">.CO</span>
+              MAHFAZA<span className="text-[#10B981]">.CO</span>
             </span>
           </a>
 
@@ -708,7 +707,7 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
         </div>
       </section>
 
-      {/* G. FREKANS.CO SOSYAL ÖĞRENME ALANI */}
+      {/* G. MAHFAZA TOPLULUK SOSYAL ÖĞRENME ALANI */}
       <section className="py-20 bg-[#F8FAFC] border-b border-[#E2E8F0]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
           <div className="lg:col-span-6 space-y-6">
@@ -716,7 +715,7 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
               <Zap className="w-3.5 h-3.5" /> Sosyal Öğrenme & Motivasyon
             </div>
             <h2 className="text-3xl sm:text-4xl font-black text-[#111827]">
-              Frekans.co ile Yalnız Değilsin
+              Mahfaza Topluluk Erişimi ile Yalnız Değilsin
             </h2>
             <p className="text-sm text-[#64748B] leading-relaxed">
               Çalışma paylaşımları, motivasyon hikâyeleri, ders etiketleri ve binlerce öğrencinin buluştuğu sosyal akış ile sınav maratonunu eğlenceli ve destekleyici bir topluluk deneyimine dönüştürün.
@@ -727,7 +726,7 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
                 onClick={onOpenFrekans}
                 className="px-6 py-3 rounded-xl bg-[#111827] hover:bg-[#1F2937] text-white font-bold text-xs transition inline-flex items-center gap-2 shadow-md"
               >
-                Frekans Akışını İncele
+                Mahfaza Topluluğunu İncele
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -757,7 +756,7 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
               <div className="rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0] p-3.5 flex items-center justify-between text-xs font-bold text-[#64748B]">
                 <span>❤️ 42 Beğeni</span>
                 <span>💬 8 Yorum</span>
-                <span className="text-[#0F766E]">Frekans Akışı</span>
+                <span className="text-[#0F766E]">Mahfaza Topluluk</span>
               </div>
             </div>
           </div>
@@ -968,67 +967,130 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
               const breakdown = getPlanTermPricingBreakdown(plan, termMonths);
               const isCoachingBox = plan.plan_key === 'coaching_box';
               const isFeatured =
-                isCoachingBox || plan.plan_key === 'student_pro' || plan.plan_key === 'coach_pro';
+                isCoachingBox ||
+                plan.plan_key === 'student_pro' ||
+                plan.plan_key === 'coach_pro' ||
+                Boolean(plan.badge_label && plan.badge_label.trim().length > 0);
+              const badgeText =
+                plan.badge_label && plan.badge_label.trim().length > 0
+                  ? plan.badge_label.trim()
+                  : plan.plan_key === 'student_pro' || plan.plan_key === 'coach_pro'
+                  ? 'EN ÇOK TERCİH EDİLEN'
+                  : isCoachingBox
+                  ? 'En Popüler · Her Şey Dahil'
+                  : null;
               const planFeatures = Array.isArray(plan.features) ? plan.features : [];
               const termMeta = BILLING_TERM_META[termMonths];
 
               return (
                 <div
                   key={plan.plan_key}
-                  className={`rounded-3xl border p-6 sm:p-7 flex flex-col justify-between space-y-6 transition-all ${
+                  className={`min-w-0 rounded-3xl border p-6 sm:p-7 flex flex-col justify-between space-y-6 transition-all ${
                     isFeatured
-                      ? 'bg-white border-[#0F766E] shadow-xl shadow-[#0F766E]/10 ring-1 ring-[#0F766E]/20'
-                      : 'bg-white border-[#E2E8F0] shadow-sm'
+                      ? 'bg-white border-[#0F766E] shadow-xl shadow-[#0F766E]/10 ring-1 ring-[#0F766E]/25'
+                      : 'bg-white border-[#E2E8F0] shadow-sm hover:border-[#CBD5E1]'
                   }`}
                 >
-                  <div className="space-y-4">
-                    <div className="space-y-1.5">
-                      {(plan.badge_label || isFeatured) && (
-                        <div className="text-xs font-extrabold text-[#0F766E]">
-                          {plan.badge_label || 'En Popüler'}
+                  <div className="space-y-4 min-w-0">
+                    <div className="space-y-2">
+                      {badgeText ? (
+                        <div className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#0F766E] text-white text-[10px] font-black tracking-wider uppercase">
+                          {badgeText}
                         </div>
+                      ) : (
+                        <div className="h-[22px]" aria-hidden="true" />
                       )}
-                      <h3 className="text-xl font-black text-[#111827]">{plan.name}</h3>
+                      <h3 className="text-xl font-black text-[#0F172A] tracking-tight">
+                        {plan.name}
+                      </h3>
                       <p className="text-xs text-[#64748B] leading-relaxed min-h-[36px]">
                         {plan.tagline}
                       </p>
                     </div>
 
-                    <div className="pt-4 border-t border-[#E2E8F0] space-y-1.5 tabular-nums">
+                    {/* 1. Efektif Aylık Fiyat (En Büyük) → 2. Eski Aylık Liste Fiyatı + İndirim → 3. Toplam Dönem Ödemesi & Avantaj Kutusu */}
+                    <div className="pt-4 border-t border-[#E2E8F0] space-y-3 tabular-nums">
                       {breakdown.isFree ? (
-                        <div>
-                          <span className="text-3xl font-black text-[#111827]">₺0</span>
-                          <span className="text-xs text-[#64748B] ml-1.5 font-semibold">
-                            — Tamamen Ücretsiz
-                          </span>
+                        <div className="space-y-2">
+                          <div className="flex items-baseline gap-1.5">
+                            <span className="text-4xl font-black tracking-tight text-[#0F172A]">
+                              ₺0
+                            </span>
+                            <span className="text-sm font-bold text-[#64748B]">/ ay</span>
+                          </div>
+                          <div className="rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0] px-3.5 py-2.5">
+                            <div className="text-xs font-bold text-[#0F172A]">
+                              Tamamen Ücretsiz Başlangıç
+                            </div>
+                            <div className="text-[11px] text-[#64748B] font-medium mt-0.5">
+                              Kart bilgisi gerekmez · Hemen panele başla
+                            </div>
+                          </div>
                         </div>
                       ) : (
                         <>
-                          <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#64748B]">
-                            <span>
-                              {termMonths === 1
-                                ? 'Tek Seferlik (1 Ay)'
-                                : `${termMonths} Aylık Peşin Toplam`}
-                            </span>
-                            {breakdown.discountPercent > 0 && (
-                              <span className="text-[#0F766E] font-bold">
-                                %{breakdown.discountPercent} İndirim
+                          {/* 1. İndirimli Efektif Aylık Fiyat — En Büyük Başlık */}
+                          <div className="space-y-1.5">
+                            <div className="flex items-baseline gap-1.5 flex-wrap">
+                              <span className="text-4xl font-black tracking-tight text-[#0F172A]">
+                                {formatPlanPrice(breakdown.effectiveMonthlyPrice, plan.currency)}
                               </span>
+                              <span className="text-sm font-bold text-[#64748B]">/ ay</span>
+                            </div>
+
+                            {/* 2. Normal Aylık Liste Fiyatı (Üstü Çizili) + İndirim Yüzdesi */}
+                            {termMonths > 1 &&
+                            breakdown.discountPercent > 0 &&
+                            breakdown.monthlyListPrice !== null ? (
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-semibold text-[#64748B]">
+                                  Normal aylık fiyat:{' '}
+                                  <span className="line-through text-[#94A3B8] font-bold">
+                                    {formatPlanPrice(breakdown.monthlyListPrice, plan.currency)}
+                                  </span>
+                                </span>
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857] text-[11px] font-extrabold whitespace-nowrap">
+                                  %{breakdown.discountPercent} İndirim
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="text-xs font-medium text-[#64748B]">
+                                Aylık standart liste fiyatı
+                              </div>
                             )}
                           </div>
-                          <div>
-                            <span className="text-3xl font-black text-[#111827]">
-                              {formatPlanPrice(breakdown.totalPrice, plan.currency)}
-                            </span>
-                            <span className="text-xs text-[#64748B] ml-1.5 font-semibold">
-                              {termMonths === 1 ? '/ ay' : `/ ${termMonths} ay`}
-                            </span>
-                          </div>
-                          {termMonths > 1 && breakdown.monthlyEquivalent !== null && (
-                            <div className="text-xs font-bold text-[#0F766E]">
-                              {formatPlanPrice(breakdown.monthlyEquivalent, plan.currency)} / ay
+
+                          {/* 3 & 4. Toplam Dönem Ödemesi & Dönem Avantajı Özet Kutusu */}
+                          <div
+                            className={`rounded-2xl border px-3.5 py-2.5 space-y-1 ${
+                              isFeatured
+                                ? 'bg-[#F0FDFA] border-[#99F6E4]'
+                                : 'bg-[#F8FAFC] border-[#E2E8F0]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="font-semibold text-[#475569]">
+                                {termMonths === 1
+                                  ? '1 Aylık Toplam Ödeme:'
+                                  : `${termMonths} Aylık Toplam Ödeme:`}
+                              </span>
+                              <span className="font-black text-[#0F172A] whitespace-nowrap">
+                                {formatPlanPrice(breakdown.finalPeriodPrice, plan.currency)}
+                              </span>
                             </div>
-                          )}
+                            {termMonths > 1 && breakdown.discountAmount > 0 ? (
+                              <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-[#047857]">
+                                <span>Dönem Kazancı</span>
+                                <span className="whitespace-nowrap">
+                                  {formatPlanPrice(breakdown.discountAmount, plan.currency)} dönem avantajı
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="text-[11px] font-medium text-[#64748B]">
+                                3, 6 veya 12 aylık seçerek %20&apos;ye varan avantaj kazanın
+                              </div>
+                            )}
+                          </div>
                         </>
                       )}
                     </div>
@@ -1392,7 +1454,12 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-8 pt-8 border-t border-white/10 text-xs text-white/70">
             <div className="space-y-3">
-              <div className="text-sm font-black text-white">MAHFAZA.CO</div>
+              <div className="flex items-center gap-2.5 text-sm font-black tracking-tight text-white">
+                <MahfazaLogoMark className="w-7 h-7 shrink-0" />
+                <span>
+                  MAHFAZA<span className="text-[#10B981]">.CO</span>
+                </span>
+              </div>
               <p className="leading-relaxed">
                 LGS, YKS ve KPSS sınavlarına hazırlanan öğrenciler ve akademik koçlar için geliştirilmiş 360° EdTech platformu.
               </p>

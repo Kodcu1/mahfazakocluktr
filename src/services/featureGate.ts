@@ -17,6 +17,86 @@ import {
 
 export const BILLING_TERM_OPTIONS: BillingTermMonths[] = [1, 3, 6, 12];
 
+export const DEFAULT_TERM_DISCOUNT_RATES: Record<BillingTermMonths, number> = {
+  1: 0,
+  3: 0.1,
+  6: 0.15,
+  12: 0.2,
+};
+
+export interface DynamicPeriodPricingResult {
+  months: BillingTermMonths;
+  monthlyListPrice: number;
+  periodListPrice: number;
+  discountRate: number;
+  discountPercent: number;
+  discountAmount: number;
+  finalPeriodPrice: number;
+  effectiveMonthlyPrice: number;
+}
+
+export function calculateDynamicPeriodPricing(
+  monthlyListPrice: number,
+  months: BillingTermMonths,
+  discountRate?: number
+): DynamicPeriodPricingResult {
+  const safeMonthly = Math.max(0, Math.round(Number(monthlyListPrice) || 0));
+  const resolvedRate =
+    typeof discountRate === 'number' && !Number.isNaN(discountRate)
+      ? Math.min(0.95, Math.max(0, discountRate))
+      : DEFAULT_TERM_DISCOUNT_RATES[months] ?? 0;
+  const periodListPrice = safeMonthly * months;
+  const discountAmount = months === 1 ? 0 : Math.round(periodListPrice * resolvedRate);
+  const finalPeriodPrice = Math.max(0, periodListPrice - discountAmount);
+  const effectiveMonthlyPrice = Math.round(finalPeriodPrice / months);
+  const discountPercent =
+    months === 1 || periodListPrice <= 0
+      ? 0
+      : Math.max(0, Math.round((discountAmount / periodListPrice) * 100));
+
+  return {
+    months,
+    monthlyListPrice: safeMonthly,
+    periodListPrice,
+    discountRate: resolvedRate,
+    discountPercent,
+    discountAmount,
+    finalPeriodPrice,
+    effectiveMonthlyPrice,
+  };
+}
+
+export function sanitizePlanFeatureLabel(label: string): string {
+  return String(label || '')
+    .replace(/Frekans\.co\s*Topluluk\s*Erişimi/gi, 'Mahfaza Topluluk Erişimi')
+    .replace(/Frekans\.co/gi, 'Mahfaza Topluluk')
+    .trim();
+}
+
+export function sanitizePlanFeatures(features?: string[] | null): string[] | undefined {
+  if (!Array.isArray(features)) return undefined;
+  return features
+    .map((item) => sanitizePlanFeatureLabel(item))
+    .filter((item) => item.length > 0);
+}
+
+export function getPlanDiscountRateForTerm(
+  plan: SubscriptionPlan,
+  termMonths: BillingTermMonths
+): number {
+  if (termMonths === 1) return 0;
+  const rawPct =
+    termMonths === 3
+      ? plan.discount_3m_pct
+      : termMonths === 6
+      ? plan.discount_6m_pct
+      : plan.discount_12m_pct;
+  if (rawPct !== undefined && rawPct !== null && !Number.isNaN(Number(rawPct))) {
+    return Math.min(0.95, Math.max(0, Number(rawPct) / 100));
+  }
+  return DEFAULT_TERM_DISCOUNT_RATES[termMonths] ?? 0;
+}
+
 export const BILLING_TERM_META: Record<
   BillingTermMonths,
   {
@@ -336,7 +416,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
       'Günlük Kanıt & Ödev Onayı',
       'Branş Bazlı Deneme Analizi',
       'Aylık Profesyonel PDF Veli Raporu',
-      'Frekans.co Topluluk Erişimi',
+      'Mahfaza Topluluk Erişimi',
     ],
     monthly_price: 3990,
     yearly_price: 38300,
@@ -345,6 +425,9 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     price_6m: 20340,
     price_9m: null,
     price_12m: 38300,
+    discount_3m_pct: 10,
+    discount_6m_pct: 15,
+    discount_12m_pct: 20,
     currency: 'TRY',
     max_students: null,
     task_limit: null,
@@ -374,6 +457,9 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     price_6m: 27990,
     price_9m: null,
     price_12m: 52700,
+    discount_3m_pct: 10,
+    discount_6m_pct: 15,
+    discount_12m_pct: 20,
     currency: 'TRY',
     max_students: null,
     task_limit: null,
@@ -388,6 +474,14 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     plan_category: 'digital_student',
     name: 'Öğrenci Free',
     tagline: 'Temel çalışma takibi ve odak seansları',
+    badge_label: null,
+    features: [
+      '15 Görev Atama Limiti',
+      '5 Deneme Kayıt Limiti',
+      '50 MB Güvenli Depolama',
+      'Temel Odak (Pomodoro) & Çalışma Takibi',
+      'Mahfaza Topluluk Erişimi',
+    ],
     monthly_price: 0,
     yearly_price: 0,
     price_1m: 0,
@@ -395,6 +489,9 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     price_6m: 0,
     price_9m: 0,
     price_12m: 0,
+    discount_3m_pct: 0,
+    discount_6m_pct: 0,
+    discount_12m_pct: 0,
     currency: 'TRY',
     max_students: null,
     task_limit: 15,
@@ -409,13 +506,24 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     plan_category: 'digital_student',
     name: 'Öğrenci Plus',
     tagline: 'Genişletilmiş görev, deneme ve konu ilerleme takibi',
-    monthly_price: 350,
-    yearly_price: 3359,
-    price_1m: 350,
-    price_3m: 1049,
-    price_6m: 1929,
-    price_9m: 2769,
-    price_12m: 3359,
+    badge_label: null,
+    features: [
+      '100 Görev Atama Limiti',
+      '30 Deneme Kayıt & Branş Analizi',
+      '250 MB Güvenli Depolama',
+      'Gelişmiş Müfredat & Konu İlerleme Takibi',
+      'Mahfaza Topluluk Erişimi',
+    ],
+    monthly_price: 379,
+    yearly_price: calculateDynamicPeriodPricing(379, 12, 0.2).finalPeriodPrice,
+    price_1m: 379,
+    price_3m: calculateDynamicPeriodPricing(379, 3, 0.1).finalPeriodPrice,
+    price_6m: calculateDynamicPeriodPricing(379, 6, 0.15).finalPeriodPrice,
+    price_9m: null,
+    price_12m: calculateDynamicPeriodPricing(379, 12, 0.2).finalPeriodPrice,
+    discount_3m_pct: 10,
+    discount_6m_pct: 15,
+    discount_12m_pct: 20,
     currency: 'TRY',
     max_students: null,
     task_limit: 100,
@@ -430,13 +538,24 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     plan_category: 'digital_student',
     name: 'Öğrenci Pro',
     tagline: 'Gelişmiş deneme analizi, PDF raporları ve sınırsız görevler',
-    monthly_price: 500,
-    yearly_price: 4799,
-    price_1m: 500,
-    price_3m: 1499,
-    price_6m: 2759,
-    price_9m: 3959,
-    price_12m: 4799,
+    badge_label: 'EN ÇOK TERCİH EDİLEN',
+    features: [
+      'Sınırsız Görev Yönetimi',
+      'Sınırsız Deneme Analizi & Net Trendleri',
+      '1024 MB Güvenli Depolama',
+      '360° Profesyonel PDF Karne & Raporlama',
+      'Mahfaza Topluluk Erişimi',
+    ],
+    monthly_price: 549,
+    yearly_price: calculateDynamicPeriodPricing(549, 12, 0.2).finalPeriodPrice,
+    price_1m: 549,
+    price_3m: calculateDynamicPeriodPricing(549, 3, 0.1).finalPeriodPrice,
+    price_6m: calculateDynamicPeriodPricing(549, 6, 0.15).finalPeriodPrice,
+    price_9m: null,
+    price_12m: calculateDynamicPeriodPricing(549, 12, 0.2).finalPeriodPrice,
+    discount_3m_pct: 10,
+    discount_6m_pct: 15,
+    discount_12m_pct: 20,
     currency: 'TRY',
     max_students: null,
     task_limit: null,
@@ -451,13 +570,24 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     plan_category: 'digital_student',
     name: 'Öğrenci Elite',
     tagline: 'Tüm analitikler, tam arşiv ve öncelikli koçluk araçları',
-    monthly_price: 700,
-    yearly_price: 6719,
-    price_1m: 700,
-    price_3m: 2099,
-    price_6m: 3869,
-    price_9m: 5539,
-    price_12m: 6719,
+    badge_label: null,
+    features: [
+      'Öğrenci Pro paketindeki tüm özellikler',
+      '2048 MB Güvenli Kanıt & Arşiv Depolama',
+      'Genişletilmiş AI Çalışma Arkadaşı Kullanımı',
+      'Öncelikli Koçluk & Gelişmiş Analitik Araçları',
+      'Mahfaza Topluluk Erişimi',
+    ],
+    monthly_price: 749,
+    yearly_price: calculateDynamicPeriodPricing(749, 12, 0.2).finalPeriodPrice,
+    price_1m: 749,
+    price_3m: calculateDynamicPeriodPricing(749, 3, 0.1).finalPeriodPrice,
+    price_6m: calculateDynamicPeriodPricing(749, 6, 0.15).finalPeriodPrice,
+    price_9m: null,
+    price_12m: calculateDynamicPeriodPricing(749, 12, 0.2).finalPeriodPrice,
+    discount_3m_pct: 10,
+    discount_6m_pct: 15,
+    discount_12m_pct: 20,
     currency: 'TRY',
     max_students: null,
     task_limit: null,
@@ -472,6 +602,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     plan_category: 'coach',
     name: 'Koç Free',
     tagline: 'En fazla 2 aktif öğrenci ile temel koçluk paneli',
+    badge_label: null,
     monthly_price: 0,
     yearly_price: 0,
     price_1m: 0,
@@ -479,6 +610,9 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     price_6m: 0,
     price_9m: 0,
     price_12m: 0,
+    discount_3m_pct: 0,
+    discount_6m_pct: 0,
+    discount_12m_pct: 0,
     currency: 'TRY',
     max_students: 2,
     task_limit: 50,
@@ -493,13 +627,17 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     plan_category: 'coach',
     name: 'Koç Başlangıç',
     tagline: 'En fazla 10 aktif öğrenci ve gelişmiş görüşme merkezi',
+    badge_label: null,
     monthly_price: 1490,
-    yearly_price: 14390,
+    yearly_price: calculateDynamicPeriodPricing(1490, 12, 0.2).finalPeriodPrice,
     price_1m: 1490,
-    price_3m: 4470,
-    price_6m: 8290,
-    price_9m: 11790,
-    price_12m: 14390,
+    price_3m: calculateDynamicPeriodPricing(1490, 3, 0.1).finalPeriodPrice,
+    price_6m: calculateDynamicPeriodPricing(1490, 6, 0.15).finalPeriodPrice,
+    price_9m: null,
+    price_12m: calculateDynamicPeriodPricing(1490, 12, 0.2).finalPeriodPrice,
+    discount_3m_pct: 10,
+    discount_6m_pct: 15,
+    discount_12m_pct: 20,
     currency: 'TRY',
     max_students: 10,
     task_limit: null,
@@ -514,13 +652,17 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     plan_category: 'coach',
     name: 'Koç Profesyonel',
     tagline: 'En fazla 30 aktif öğrenci, toplu PDF ve tam analitik',
+    badge_label: 'EN ÇOK TERCİH EDİLEN',
     monthly_price: 2490,
-    yearly_price: 23990,
+    yearly_price: calculateDynamicPeriodPricing(2490, 12, 0.2).finalPeriodPrice,
     price_1m: 2490,
-    price_3m: 7470,
-    price_6m: 13790,
-    price_9m: 19790,
-    price_12m: 23990,
+    price_3m: calculateDynamicPeriodPricing(2490, 3, 0.1).finalPeriodPrice,
+    price_6m: calculateDynamicPeriodPricing(2490, 6, 0.15).finalPeriodPrice,
+    price_9m: null,
+    price_12m: calculateDynamicPeriodPricing(2490, 12, 0.2).finalPeriodPrice,
+    discount_3m_pct: 10,
+    discount_6m_pct: 15,
+    discount_12m_pct: 20,
     currency: 'TRY',
     max_students: 30,
     task_limit: null,
@@ -535,13 +677,17 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     plan_category: 'coach',
     name: 'Koç Kurumsal',
     tagline: '100+ öğrenci kapasitesi ve kurumsal yönetim araçları',
+    badge_label: null,
     monthly_price: 4990,
-    yearly_price: 47990,
+    yearly_price: calculateDynamicPeriodPricing(4990, 12, 0.2).finalPeriodPrice,
     price_1m: 4990,
-    price_3m: 14970,
-    price_6m: 27590,
-    price_9m: 39590,
-    price_12m: 47990,
+    price_3m: calculateDynamicPeriodPricing(4990, 3, 0.1).finalPeriodPrice,
+    price_6m: calculateDynamicPeriodPricing(4990, 6, 0.15).finalPeriodPrice,
+    price_9m: null,
+    price_12m: calculateDynamicPeriodPricing(4990, 12, 0.2).finalPeriodPrice,
+    discount_3m_pct: 10,
+    discount_6m_pct: 15,
+    discount_12m_pct: 20,
     currency: 'TRY',
     max_students: 100,
     task_limit: null,
@@ -731,33 +877,58 @@ export function getPlanPriceForTerm(
     return 0;
   }
   const canonical = DEFAULT_SUBSCRIPTION_PLANS.find((p) => p.plan_key === plan.plan_key);
-  const pick = (val: number | null | undefined, fallback: number | null | undefined): number | null => {
+  const pickNumber = (val: number | null | undefined): number | null => {
     if (val !== null && val !== undefined && !Number.isNaN(Number(val))) {
       return Number(val);
     }
-    if (fallback !== null && fallback !== undefined && !Number.isNaN(Number(fallback))) {
-      return Number(fallback);
-    }
     return null;
   };
-  switch (termMonths) {
-    case 1:
-      return pick(plan.price_1m ?? plan.monthly_price, canonical?.price_1m ?? canonical?.monthly_price);
-    case 3:
-      return pick(plan.price_3m, canonical?.price_3m);
-    case 6:
-      return pick(plan.price_6m, canonical?.price_6m);
-    case 12:
-      return pick(plan.price_12m ?? plan.yearly_price, canonical?.price_12m ?? canonical?.yearly_price);
+  const resolved1m =
+    pickNumber(plan.price_1m ?? plan.monthly_price) ??
+    pickNumber(canonical?.price_1m ?? canonical?.monthly_price);
+
+  if (termMonths === 1) {
+    return resolved1m;
   }
+
+  const explicitTermPrice =
+    termMonths === 3
+      ? pickNumber(plan.price_3m)
+      : termMonths === 6
+      ? pickNumber(plan.price_6m)
+      : pickNumber(plan.price_12m ?? plan.yearly_price);
+
+  if (explicitTermPrice !== null) {
+    return explicitTermPrice;
+  }
+
+  if (resolved1m !== null && resolved1m > 0) {
+    return calculateDynamicPeriodPricing(
+      resolved1m,
+      termMonths,
+      getPlanDiscountRateForTerm(plan, termMonths)
+    ).finalPeriodPrice;
+  }
+
+  return termMonths === 3
+    ? pickNumber(canonical?.price_3m)
+    : termMonths === 6
+    ? pickNumber(canonical?.price_6m)
+    : pickNumber(canonical?.price_12m ?? canonical?.yearly_price);
 }
 
 export interface PlanTermPricingBreakdown {
   months: BillingTermMonths;
   periodKey: PaidBillingPeriod;
+  monthlyListPrice: number | null;
+  periodListPrice: number | null;
   totalPrice: number | null;
+  finalPeriodPrice: number | null;
   monthlyEquivalent: number | null;
+  effectiveMonthlyPrice: number | null;
+  discountRate: number;
   discountPercent: number;
+  discountAmount: number;
   isFree: boolean;
   isBestValue: boolean;
 }
@@ -773,9 +944,15 @@ export function getPlanTermPricingBreakdown(
     return {
       months: termMonths,
       periodKey: billingTermToPeriod(termMonths),
+      monthlyListPrice: 0,
+      periodListPrice: 0,
       totalPrice: 0,
+      finalPeriodPrice: 0,
       monthlyEquivalent: 0,
+      effectiveMonthlyPrice: 0,
+      discountRate: 0,
       discountPercent: 0,
+      discountAmount: 0,
       isFree: true,
       isBestValue: false,
     };
@@ -785,30 +962,46 @@ export function getPlanTermPricingBreakdown(
     return {
       months: termMonths,
       periodKey: billingTermToPeriod(termMonths),
+      monthlyListPrice: null,
+      periodListPrice: null,
       totalPrice: null,
+      finalPeriodPrice: null,
       monthlyEquivalent: null,
+      effectiveMonthlyPrice: null,
+      discountRate: 0,
       discountPercent: 0,
+      discountAmount: 0,
       isFree: false,
       isBestValue: termMonths === 12,
     };
   }
 
-  const monthlyEquivalent = Math.round(totalPrice / termMonths);
-  const price1m = getPlanPriceForTerm(plan, 1);
+  const monthlyListPrice = getPlanPriceForTerm(plan, 1);
+  const periodListPrice =
+    monthlyListPrice !== null && monthlyListPrice > 0 ? monthlyListPrice * termMonths : totalPrice;
+  const effectiveMonthlyPrice = Math.round(totalPrice / termMonths);
+  const discountAmount =
+    termMonths > 1 && periodListPrice > totalPrice ? Math.max(0, periodListPrice - totalPrice) : 0;
   let discountPercent = 0;
+  let discountRate = 0;
 
-  if (termMonths > 1 && price1m !== null && price1m > 0) {
-    const termMonthly = totalPrice / termMonths;
-    const rawPct = (1 - termMonthly / price1m) * 100;
-    discountPercent = Math.max(0, Math.round(rawPct));
+  if (termMonths > 1 && periodListPrice > 0) {
+    discountRate = Math.max(0, discountAmount / periodListPrice);
+    discountPercent = Math.max(0, Math.round(discountRate * 100));
   }
 
   return {
     months: termMonths,
     periodKey: billingTermToPeriod(termMonths),
+    monthlyListPrice,
+    periodListPrice,
     totalPrice,
-    monthlyEquivalent,
+    finalPeriodPrice: totalPrice,
+    monthlyEquivalent: effectiveMonthlyPrice,
+    effectiveMonthlyPrice,
+    discountRate,
     discountPercent,
+    discountAmount,
     isFree: false,
     isBestValue: termMonths === 12,
   };
@@ -853,44 +1046,105 @@ export function addCalendarMonths(baseDate: Date, months: number): Date {
   return result;
 }
 
+const LEGACY_UNMODIFIED_DIGITAL_SEEDS: Record<
+  string,
+  { p1: number; p3: number; p6: number; p12: number }
+> = {
+  student_plus: { p1: 350, p3: 1049, p6: 1929, p12: 3359 },
+  student_pro: { p1: 500, p3: 1499, p6: 2759, p12: 4799 },
+  student_elite: { p1: 700, p3: 2099, p6: 3869, p12: 6719 },
+};
+
+function isLegacyUnmodifiedDigitalSeed(row: SubscriptionPlan): boolean {
+  const seed = LEGACY_UNMODIFIED_DIGITAL_SEEDS[row.plan_key];
+  if (!seed) return false;
+  const p1 = Number(row.price_1m ?? row.monthly_price);
+  const p3 = Number(row.price_3m);
+  const p6 = Number(row.price_6m);
+  const p12 = Number(row.price_12m ?? row.yearly_price);
+  return p1 === seed.p1 && p3 === seed.p3 && p6 === seed.p6 && p12 === seed.p12;
+}
+
 export function reconcilePlanWithCanonicalPricing(plan: SubscriptionPlan): SubscriptionPlan {
   const canonical = DEFAULT_SUBSCRIPTION_PLANS.find((p) => p.plan_key === plan.plan_key);
-  if (!canonical) return plan;
+  if (!canonical) {
+    return {
+      ...plan,
+      features: sanitizePlanFeatures(plan.features),
+    };
+  }
   const resolved1m =
     plan.price_1m !== undefined && plan.price_1m !== null
       ? Number(plan.price_1m)
       : plan.monthly_price !== undefined && plan.monthly_price !== null
       ? Number(plan.monthly_price)
       : canonical.price_1m ?? canonical.monthly_price;
-  const resolved12m =
-    plan.price_12m !== undefined && plan.price_12m !== null
-      ? Number(plan.price_12m)
-      : plan.yearly_price !== undefined && plan.yearly_price !== null
-      ? Number(plan.yearly_price)
-      : canonical.price_12m ?? canonical.yearly_price;
+
+  const discount3mPct =
+    plan.discount_3m_pct !== undefined && plan.discount_3m_pct !== null
+      ? Number(plan.discount_3m_pct)
+      : canonical.discount_3m_pct ?? 10;
+  const discount6mPct =
+    plan.discount_6m_pct !== undefined && plan.discount_6m_pct !== null
+      ? Number(plan.discount_6m_pct)
+      : canonical.discount_6m_pct ?? 15;
+  const discount12mPct =
+    plan.discount_12m_pct !== undefined && plan.discount_12m_pct !== null
+      ? Number(plan.discount_12m_pct)
+      : canonical.discount_12m_pct ?? 20;
+
+  const isFreePlan = plan.plan_key === 'student_free' || plan.plan_key === 'coach_free';
+
+  const resolved3m = isFreePlan
+    ? 0
+    : plan.price_3m !== undefined && plan.price_3m !== null
+    ? Number(plan.price_3m)
+    : resolved1m !== null && resolved1m > 0
+    ? calculateDynamicPeriodPricing(resolved1m, 3, discount3mPct / 100).finalPeriodPrice
+    : canonical.price_3m;
+
+  const resolved6m = isFreePlan
+    ? 0
+    : plan.price_6m !== undefined && plan.price_6m !== null
+    ? Number(plan.price_6m)
+    : resolved1m !== null && resolved1m > 0
+    ? calculateDynamicPeriodPricing(resolved1m, 6, discount6mPct / 100).finalPeriodPrice
+    : canonical.price_6m;
+
+  const resolved12m = isFreePlan
+    ? 0
+    : plan.price_12m !== undefined && plan.price_12m !== null
+    ? Number(plan.price_12m)
+    : plan.yearly_price !== undefined && plan.yearly_price !== null
+    ? Number(plan.yearly_price)
+    : resolved1m !== null && resolved1m > 0
+    ? calculateDynamicPeriodPricing(resolved1m, 12, discount12mPct / 100).finalPeriodPrice
+    : canonical.price_12m ?? canonical.yearly_price;
+
+  const sanitizedIncomingFeatures = sanitizePlanFeatures(plan.features);
+
   return {
     ...canonical,
     ...plan,
     plan_category: plan.plan_category || canonical.plan_category,
     badge_label: plan.badge_label !== undefined ? plan.badge_label : canonical.badge_label,
     features:
-      Array.isArray(plan.features) && plan.features.length > 0 ? plan.features : canonical.features,
+      sanitizedIncomingFeatures && sanitizedIncomingFeatures.length > 0
+        ? sanitizedIncomingFeatures
+        : sanitizePlanFeatures(canonical.features),
     monthly_price: resolved1m,
     price_1m: resolved1m,
-    price_3m:
-      plan.price_3m !== undefined && plan.price_3m !== null
-        ? Number(plan.price_3m)
-        : canonical.price_3m,
-    price_6m:
-      plan.price_6m !== undefined && plan.price_6m !== null
-        ? Number(plan.price_6m)
-        : canonical.price_6m,
+    price_3m: resolved3m,
+    price_6m: resolved6m,
     price_9m:
       plan.price_9m !== undefined && plan.price_9m !== null
         ? Number(plan.price_9m)
         : canonical.price_9m,
     price_12m: resolved12m,
     yearly_price: resolved12m,
+    discount_3m_pct: discount3mPct,
+    discount_6m_pct: discount6mPct,
+    discount_12m_pct: discount12mPct,
   };
 }
 
@@ -910,9 +1164,20 @@ export function mergeWithCanonicalPlans(
   for (const row of dbPlans || []) {
     if (!row?.plan_key) continue;
     const prev = byKey.get(row.plan_key);
+    const cleanedRow: SubscriptionPlan = isLegacyUnmodifiedDigitalSeed(row)
+      ? {
+          ...row,
+          monthly_price: prev?.monthly_price ?? row.monthly_price,
+          price_1m: prev?.price_1m ?? row.price_1m,
+          price_3m: prev?.price_3m ?? row.price_3m,
+          price_6m: prev?.price_6m ?? row.price_6m,
+          price_12m: prev?.price_12m ?? row.price_12m,
+          yearly_price: prev?.yearly_price ?? row.yearly_price,
+        }
+      : row;
     byKey.set(
       row.plan_key,
-      reconcilePlanWithCanonicalPricing({ ...(prev || ({} as SubscriptionPlan)), ...row })
+      reconcilePlanWithCanonicalPricing({ ...(prev || ({} as SubscriptionPlan)), ...cleanedRow })
     );
   }
   for (const ov of overridePlans || []) {

@@ -43,6 +43,7 @@ import { AdminModuleTab, SUPER_ADMIN_MODULES } from './admin/SuperAdminCenterVie
 import { AccountBillingSubTab } from './views/AccountBillingHub';
 import { UserAvatar } from './UserAvatar';
 import { LeagueCrestSvg } from './common/LeagueCrests';
+import { MahfazaLogoMark } from './common/MahfazaLogoMark';
 import { computeAcademicLevel } from '../config/leagueAndXpConfig';
 
 export type ActiveTab =
@@ -536,12 +537,10 @@ export function Sidebar({
       <div className="px-4 py-4 border-b border-[#E5E7EB] student-dark:border-slate-700/50 flex items-center justify-between gap-2">
         {!collapsed ? (
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-[#111827] student-dark:bg-gradient-to-br student-dark:from-sky-500 student-dark:to-violet-600 flex items-center justify-center font-extrabold text-white text-sm shrink-0">
-              M
-            </div>
+            <MahfazaLogoMark className="w-8 h-8 shrink-0" />
             <div className="min-w-0">
               <div className="truncate font-extrabold text-[15px] tracking-tight leading-tight text-[#111827] student-dark:text-white">
-                MAHFAZA<span className="mhfz-accent-text student-dark:text-sky-400">.CO</span>
+                MAHFAZA<span className="text-[#10B981]">.CO</span>
               </div>
               {isSuperAdminSession ? (
                 <div className="text-[10px] font-semibold tracking-wider uppercase text-[#D97706] leading-tight">
@@ -555,9 +554,7 @@ export function Sidebar({
             </div>
           </div>
         ) : (
-          <div className="mx-auto w-8 h-8 rounded-xl bg-[#111827] student-dark:bg-gradient-to-br student-dark:from-sky-500 student-dark:to-violet-600 flex items-center justify-center font-extrabold text-white text-sm">
-            M
-          </div>
+          <MahfazaLogoMark className="mx-auto w-8 h-8 shrink-0" />
         )}
         <button
           type="button"

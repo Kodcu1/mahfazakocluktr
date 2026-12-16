@@ -404,7 +404,7 @@ export function FrekansProfileView({
             </button>
           )}
           <div className="text-xs font-mono text-[#6B7280] truncate">
-            frekans.co/@{profileUser.username}
+            mahfaza.co/@{profileUser.username}
           </div>
         </div>
 
