@@ -110,9 +110,15 @@ interface LandingPageProps {
     examTrack?: WizardExamTrackPrefill
   ) => void;
   onOpenFrekans: () => void;
+  onOpenDenemeSinavi?: () => void;
 }
 
-export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: LandingPageProps) {
+export function LandingPage({
+  plans: propPlans,
+  onOpenAuth,
+  onOpenFrekans,
+  onOpenDenemeSinavi,
+}: LandingPageProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [livePlans, setLivePlans] = useState<SubscriptionPlan[]>(() =>
     mergeWithCanonicalPlans(propPlans || DEFAULT_SUBSCRIPTION_PLANS)
@@ -216,7 +222,20 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
             </span>
           </a>
 
-          <nav className="hidden lg:flex items-center gap-6 text-sm font-semibold text-[#64748B]">
+          <nav className="hidden lg:flex items-center gap-5 text-sm font-semibold text-[#64748B]">
+            <a
+              href="/deneme-sinavi"
+              onClick={(e) => {
+                if (onOpenDenemeSinavi) {
+                  e.preventDefault();
+                  onOpenDenemeSinavi();
+                }
+              }}
+              className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#0B6E75] border border-emerald-200 font-bold transition whitespace-nowrap shrink-0 inline-flex items-center gap-1.5"
+            >
+              <FileText className="w-3.5 h-3.5 text-[#0F766E]" />
+              Deneme Sınavı
+            </a>
             <a href="#net-hesapla" className="hover:text-[#5B21B6] transition whitespace-nowrap shrink-0">
               Net Hesapla
             </a>
@@ -265,14 +284,29 @@ export function LandingPage({ plans: propPlans, onOpenAuth, onOpenFrekans }: Lan
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            aria-label="Menüyü Aç"
-            className="lg:hidden p-2.5 rounded-xl text-[#111827] hover:bg-[#F1F5F9] border border-[#E2E8F0] transition"
-          >
-            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
+          <div className="flex lg:hidden items-center gap-2 shrink-0">
+            <a
+              href="/deneme-sinavi"
+              onClick={(e) => {
+                if (onOpenDenemeSinavi) {
+                  e.preventDefault();
+                  onOpenDenemeSinavi();
+                }
+              }}
+              className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#0B6E75] border border-emerald-200 font-bold text-xs transition whitespace-nowrap shrink-0 inline-flex items-center gap-1.5"
+            >
+              <FileText className="w-3.5 h-3.5 text-[#0F766E]" />
+              Deneme Sınavı
+            </a>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              aria-label="Menüyü Aç"
+              className="p-2.5 rounded-xl text-[#111827] hover:bg-[#F1F5F9] border border-[#E2E8F0] transition"
+            >
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+          </div>
         </div>
 
         {mobileMenuOpen && (

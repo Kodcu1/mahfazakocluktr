@@ -2,6 +2,12 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { MotionConfig, AnimatePresence, motion } from 'motion/react';
 import { LeagueCrestSvg } from './components/common/LeagueCrests';
 import { LandingPage } from './components/LandingPage';
+import { DenemeSinaviHub } from './components/DenemeSinaviHub';
+import {
+  DenemePortalTab,
+  isDenemeSinaviRoutePath,
+  resolveInitialDenemePortalTab,
+} from './config/denemeSinaviConfig';
 import { AuthModal } from './components/AuthModal';
 import { WizardExamTrackPrefill } from './config/netCalculatorConfig';
 import { KuzgunArenaView } from './components/game/KuzgunArenaView';
@@ -668,7 +674,24 @@ const INITIAL_DEMO_REWARDS: RewardItem[] = [
 ];
 
 export default function App() {
+  const [publicPortalPath, setPublicPortalPath] = useState<string>(() =>
+    typeof window !== 'undefined' ? window.location.pathname : '/'
+  );
   const [user, setUser] = useState<any>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => setPublicPortalPath(window.location.pathname);
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigatePublicPath = useCallback((nextPath: string) => {
+    if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+    setPublicPortalPath(nextPath);
+  }, []);
   const [activeRole, setActiveRole] = useState<UserRole>('student');
   const [spendableXp, setSpendableXp] = useState<number>(0);
   const [leagueXp, setLeagueXp] = useState<number>(0);
@@ -7206,12 +7229,32 @@ export default function App() {
     [xpTransactions, student.full_name]
   );
 
+  // Direct public Deneme Sınavı portal routes (/deneme-sinavi, /deneme-sinavi-giris, /deneme-sinavi-sonuc, /bursluluk)
+  if (isDenemeSinaviRoutePath(publicPortalPath)) {
+    return (
+      <DenemeSinaviHub
+        initialTab={resolveInitialDenemePortalTab(publicPortalPath)}
+        onBackToHome={() => navigatePublicPath('/')}
+        onTabChangePath={(tab: DenemePortalTab) => {
+          const targetPath =
+            tab === 'sinava-gir'
+              ? '/deneme-sinavi-giris'
+              : tab === 'sonuc'
+              ? '/deneme-sinavi-sonuc'
+              : '/deneme-sinavi';
+          navigatePublicPath(targetPath);
+        }}
+      />
+    );
+  }
+
   // Unauthenticated Landing Page (no external Frekans redirect modal)
   if (!user) {
     return (
       <>
         <LandingPage
           plans={commercial.plans}
+          onOpenDenemeSinavi={() => navigatePublicPath('/deneme-sinavi')}
           onOpenAuth={(mode, preselected, examTrack) => {
             setAuthInitialMode(mode);
             setPreselectedLandingPlan(preselected ?? null);

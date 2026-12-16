@@ -31,6 +31,7 @@ import {
   Swords,
   Gift,
   Scale,
+  ClipboardCheck,
 } from 'lucide-react';
 import {
   AdminManagedProfile,
@@ -71,6 +72,7 @@ import { AdminEquipmentManagerTab } from './AdminEquipmentManagerTab';
 import { AdminWelcomeWheelTab } from './AdminWelcomeWheelTab';
 import { AdminKuzgunArenaTab } from './AdminKuzgunArenaTab';
 import { AdminYokAtlasAndLegalTab } from './AdminYokAtlasAndLegalTab';
+import { AdminDenemeSinaviTab } from './AdminDenemeSinaviTab';
 import { mergeCharacterCatalog } from '../../config/fantasyAcademyCatalog';
 import { normalizeGameWorldConfig } from '../../config/leagueAndXpConfig';
 import { supabase } from '../../lib/supabase';
@@ -180,6 +182,7 @@ export type AdminModuleTab =
   | 'xp-economy'
   | 'plans'
   | 'coaching-box'
+  | 'deneme-sinavi'
   | 'yokatlas-legal'
   | 'bank'
   | 'payments'
@@ -197,6 +200,7 @@ export const SUPER_ADMIN_MODULES: Array<{ id: AdminModuleTab; label: string }> =
   { id: 'xp-economy', label: 'XP Ekonomi ve Kural Yönetimi' },
   { id: 'plans', label: 'Paket & Hizmet Yönetimi' },
   { id: 'coaching-box', label: 'Koçluk Kutusu & Kargo Takibi' },
+  { id: 'deneme-sinavi', label: 'Deneme Sınavı & Optik (OMR)' },
   { id: 'yokatlas-legal', label: 'YÖK Atlas & Yasal / Shopier' },
   { id: 'bank', label: 'Banka & IBAN Ayarları' },
   { id: 'payments', label: 'Ödeme Talepleri & Dekontlar' },
@@ -1134,6 +1138,11 @@ export function SuperAdminCenterView({
       label: 'Koçluk Kutusu & Kargo Takibi',
       icon: <Package className="w-4 h-4 text-[#0F766E]" />,
       badge: metrics.preparingBoxCount,
+    },
+    {
+      id: 'deneme-sinavi',
+      label: 'Deneme Sınavı & Optik (OMR)',
+      icon: <ClipboardCheck className="w-4 h-4 text-[#0B6E75]" />,
     },
     {
       id: 'yokatlas-legal',
@@ -4071,6 +4080,9 @@ export function SuperAdminCenterView({
 
       {/* MODULE: FIRST-VISIT WELCOME WHEEL & COUPON CAMPAIGN ENGINE */}
       {activeModule === 'welcome-wheel' && <AdminWelcomeWheelTab />}
+
+      {/* MODULE: DENEME SINAVI & OPTİK OKUYUCU (OMR) COMMAND CENTER */}
+      {activeModule === 'deneme-sinavi' && <AdminDenemeSinaviTab />}
 
       {/* MODULE: YÖK ATLAS DATA & LEGAL / SHOPIER SETTINGS */}
       {activeModule === 'yokatlas-legal' && <AdminYokAtlasAndLegalTab />}

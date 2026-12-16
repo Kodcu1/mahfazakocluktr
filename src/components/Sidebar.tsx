@@ -483,6 +483,8 @@ function renderAdminModuleIcon(moduleId: AdminModuleTab) {
       return <Layers className="w-4 h-4" />;
     case 'coaching-box':
       return <Package className="w-4 h-4 text-[#0F766E]" />;
+    case 'deneme-sinavi':
+      return <ClipboardCheck className="w-4 h-4 text-[#0B6E75]" />;
     case 'yokatlas-legal':
       return <Scale className="w-4 h-4 text-[#5B21B6]" />;
     case 'bank':
