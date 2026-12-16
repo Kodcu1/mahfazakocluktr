@@ -14,6 +14,7 @@ import {
   FileText,
   KeyRound,
   Loader2,
+  Lock,
   MapPin,
   Printer,
   RefreshCw,
@@ -25,6 +26,8 @@ import {
   buildExamWhatsAppEvaluationHref,
   CandidateAttemptMeta,
   CandidateQuestionItem,
+  computeSessionEntryWindow,
+  DEFAULT_ALLOW_EARLY_TEST_MODE,
   DEFAULT_EXAM_TRACK_CONFIGS,
   DenemeExamTrack,
   DenemePortalTab,
@@ -34,10 +37,12 @@ import {
   formatExamTrackLabel,
   ScholarshipExamRecord,
   ScholarshipExamSession,
+  validateMandatoryParentPhone,
 } from '../config/denemeSinaviConfig';
 import {
   fetchPublicExamConfiguration,
   getPrivateExamResult,
+  lookupScholarshipExamStatus,
   reserveExamSessionSeat,
   startScholarshipExamAttempt,
 } from '../services/denemeSinaviService';
@@ -103,7 +108,18 @@ export const DenemeSinaviHub: React.FC<DenemeSinaviHubProps> = ({
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPin, setLoginPin] = useState('');
   const [startingExam, setStartingExam] = useState(false);
+  const [checkingStatus, setCheckingStatus] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
+  const [statusReadyBanner, setStatusReadyBanner] = useState<string | null>(null);
+  const [lockedSessionInfo, setLockedSessionInfo] = useState<{
+    examTitle: string;
+    fullName?: string;
+    examCode?: string;
+    sessionDate: string;
+    sessionTime: string;
+    serverOffsetMs: number;
+  } | null>(null);
+  const [countdownNowMs, setCountdownNowMs] = useState<number>(() => Date.now());
   const [activeAttempt, setActiveAttempt] = useState<{
     attempt: CandidateAttemptMeta;
     accessPin: string;
@@ -206,6 +222,25 @@ export const DenemeSinaviHub: React.FC<DenemeSinaviHubProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (!lockedSessionInfo) return;
+    setCountdownNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setCountdownNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [lockedSessionInfo]);
+
+  const lockedSessionWindow = useMemo(() => {
+    if (!lockedSessionInfo) return null;
+    return computeSessionEntryWindow({
+      sessionDate: lockedSessionInfo.sessionDate,
+      sessionTime: lockedSessionInfo.sessionTime,
+      allowEarlyTestMode: false,
+      nowMs: countdownNowMs + lockedSessionInfo.serverOffsetMs,
+    });
+  }, [countdownNowMs, lockedSessionInfo]);
+
   const handleSubmitRegistration = async (e: React.FormEvent) => {
     e.preventDefault();
     setRegError(null);
@@ -214,6 +249,13 @@ export const DenemeSinaviHub: React.FC<DenemeSinaviHubProps> = ({
       setRegError('Lütfen aktif bir sınav ve seans seçiniz.');
       return;
     }
+
+    const parentPhoneCheck = validateMandatoryParentPhone(parentPhone);
+    if (!parentPhoneCheck.valid) {
+      setRegError(parentPhoneCheck.error || 'Veli Cep Telefonu (Anne / Baba) zorunludur.');
+      return;
+    }
+
     if (!kvkkAccepted) {
       setRegError('Devam etmek için KVKK aydınlatma onay kutusunu işaretlemelisiniz.');
       return;
@@ -225,7 +267,7 @@ export const DenemeSinaviHub: React.FC<DenemeSinaviHubProps> = ({
       sessionId: selectedSession.id,
       fullName,
       phone,
-      parentPhone,
+      parentPhone: parentPhoneCheck.normalized,
       examTrack,
       gradeLevel,
       schoolName,
@@ -239,7 +281,10 @@ export const DenemeSinaviHub: React.FC<DenemeSinaviHubProps> = ({
       return;
     }
 
-    setEntryTicket(res.ticket);
+    setEntryTicket({
+      ...res.ticket,
+      parent_phone: res.ticket.parent_phone || parentPhoneCheck.normalized,
+    });
     setLoginIdentifier(res.ticket.exam_code);
     setLoginPin(res.ticket.access_pin);
     setResultIdentifier(res.ticket.exam_code);
@@ -247,19 +292,125 @@ export const DenemeSinaviHub: React.FC<DenemeSinaviHubProps> = ({
     void loadConfig();
   };
 
+  const handleCheckSessionStatus = async () => {
+    setStartError(null);
+    setStatusReadyBanner(null);
+    setLockedSessionInfo(null);
+    if (!loginIdentifier.trim() || !loginPin.trim()) {
+      setStartError('Lütfen Sınav Kodu/Telefon ve 6 haneli Erişim PIN bilgilerinizi giriniz.');
+      return;
+    }
+
+    setCheckingStatus(true);
+    const statusRes = await lookupScholarshipExamStatus(loginIdentifier, loginPin);
+    setCheckingStatus(false);
+
+    if (!statusRes.ok || !statusRes.registration) {
+      setStartError(statusRes.error || 'Kayıt doğrulanamadı. Sınav kodunuzu ve PIN bilginizi kontrol ediniz.');
+      return;
+    }
+
+    if (statusRes.has_result) {
+      setResultIdentifier(String(statusRes.registration.exam_code || loginIdentifier));
+      setResultPin(loginPin);
+      setStartError(
+        'Bu sınav oturumu zaten tamamlandı. Sonuç Sorgula sekmesinden 360° raporunuzu görüntüleyebilirsiniz.'
+      );
+      return;
+    }
+
+    const reg = statusRes.registration;
+    const sessionDate = String(reg.session_date || '');
+    const sessionTime = String(reg.session_time || '');
+    const allowEarly = Boolean(reg.allow_early_test_mode ?? DEFAULT_ALLOW_EARLY_TEST_MODE);
+    const entryWindow = computeSessionEntryWindow({
+      sessionDate,
+      sessionTime,
+      allowEarlyTestMode: allowEarly,
+    });
+
+    if (entryWindow.isLocked) {
+      setLockedSessionInfo({
+        examTitle: String(reg.exam_title || 'Mahfaza Deneme Sınavı'),
+        fullName: reg.full_name ? String(reg.full_name) : undefined,
+        examCode: reg.exam_code ? String(reg.exam_code) : undefined,
+        sessionDate,
+        sessionTime,
+        serverOffsetMs: 0,
+      });
+      return;
+    }
+
+    setStatusReadyBanner(
+      `${String(reg.full_name || 'Aday')} için oturum girişi açık (${formatDateTr(sessionDate)} · ${sessionTime}). "Sınavı Başlat / Devam Et" butonuna tıklayabilirsiniz.`
+    );
+  };
+
   const handleStartExam = async (e: React.FormEvent) => {
     e.preventDefault();
     setStartError(null);
+    setStatusReadyBanner(null);
+    setLockedSessionInfo(null);
+
     if (!loginIdentifier.trim() || !loginPin.trim()) {
       setStartError('Lütfen Sınav Kodu/Telefon ve 6 haneli Erişim PIN bilgilerinizi giriniz.');
       return;
     }
 
     setStartingExam(true);
+
+    // Pre-check candidate status so session lock countdown works cleanly across all deployments
+    const statusRes = await lookupScholarshipExamStatus(loginIdentifier, loginPin);
+    if (statusRes.ok && statusRes.registration) {
+      if (statusRes.has_result) {
+        setStartingExam(false);
+        setResultIdentifier(String(statusRes.registration.exam_code || loginIdentifier));
+        setResultPin(loginPin);
+        setStartError(
+          'Bu sınav zaten tamamlandı. Sonuç sekmesinden raporunuzu görüntüleyebilirsiniz.'
+        );
+        return;
+      }
+      const reg = statusRes.registration;
+      const sessionDate = String(reg.session_date || '');
+      const sessionTime = String(reg.session_time || '');
+      const allowEarly = Boolean(reg.allow_early_test_mode ?? DEFAULT_ALLOW_EARLY_TEST_MODE);
+      const entryWindow = computeSessionEntryWindow({
+        sessionDate,
+        sessionTime,
+        allowEarlyTestMode: allowEarly,
+      });
+      if (entryWindow.isLocked) {
+        setStartingExam(false);
+        setLockedSessionInfo({
+          examTitle: String(reg.exam_title || 'Mahfaza Deneme Sınavı'),
+          fullName: reg.full_name ? String(reg.full_name) : undefined,
+          examCode: reg.exam_code ? String(reg.exam_code) : undefined,
+          sessionDate,
+          sessionTime,
+          serverOffsetMs: 0,
+        });
+        return;
+      }
+    }
+
     const res = await startScholarshipExamAttempt(loginIdentifier, loginPin);
     setStartingExam(false);
 
     if (!res.ok || !res.attempt) {
+      if (res.session_locked && res.session_date && res.session_time) {
+        const parsedServerNow = res.server_now ? Date.parse(res.server_now) : NaN;
+        const serverOffsetMs = Number.isFinite(parsedServerNow) ? parsedServerNow - Date.now() : 0;
+        setLockedSessionInfo({
+          examTitle: res.exam_title || 'Mahfaza Deneme Sınavı',
+          fullName: res.full_name,
+          examCode: res.exam_code || loginIdentifier,
+          sessionDate: res.session_date,
+          sessionTime: res.session_time,
+          serverOffsetMs,
+        });
+        return;
+      }
       if (res.already_submitted) {
         setResultIdentifier(res.exam_code || loginIdentifier);
         setResultPin(loginPin);
@@ -506,10 +657,18 @@ export const DenemeSinaviHub: React.FC<DenemeSinaviHubProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-sm">
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
                     <div className="text-[11px] font-semibold text-slate-500">Aday Ad Soyad</div>
                     <div className="font-bold text-slate-900 mt-0.5">{entryTicket.full_name}</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className="text-[11px] font-semibold text-slate-500">
+                      Veli Telefonu (Anne / Baba)
+                    </div>
+                    <div className="font-bold font-mono text-slate-900 mt-0.5">
+                      {entryTicket.parent_phone || parentPhone || '—'}
+                    </div>
                   </div>
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
                     <div className="text-[11px] font-semibold text-slate-500">Sınav Türü</div>
@@ -523,7 +682,7 @@ export const DenemeSinaviHub: React.FC<DenemeSinaviHubProps> = ({
                       {formatDateTr(entryTicket.session_date)}
                     </div>
                   </div>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 col-span-2 sm:col-span-1">
                     <div className="text-[11px] font-semibold text-slate-500">Saat & Şehir</div>
                     <div className="font-bold text-slate-900 mt-0.5">
                       {entryTicket.session_time} · {entryTicket.city}
@@ -822,15 +981,21 @@ export const DenemeSinaviHub: React.FC<DenemeSinaviHubProps> = ({
 
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                        Veli Telefonu (Opsiyonel)
+                        Veli Cep Telefonu (Anne / Baba) *
                       </label>
                       <input
                         type="tel"
+                        required
+                        minLength={10}
                         value={parentPhone}
                         onChange={(e) => setParentPhone(e.target.value)}
                         placeholder="05XX XXX XX XX"
                         className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
                       />
+                      <p className="mt-1 text-[11px] text-slate-500 leading-snug">
+                        Sınav hatırlatması ve 360° sonuç bilgilendirmesi için Anne veya Baba cep
+                        telefonu zorunludur.
+                      </p>
                     </div>
 
                     <div>
@@ -920,6 +1085,80 @@ export const DenemeSinaviHub: React.FC<DenemeSinaviHubProps> = ({
               </p>
             </div>
 
+            {lockedSessionInfo && lockedSessionWindow && (
+              <div className="p-4 sm:p-5 rounded-2xl bg-amber-50 border-2 border-amber-300 space-y-3.5">
+                <div className="flex items-start gap-3">
+                  <div className="p-2 rounded-xl bg-amber-100 text-amber-800 shrink-0">
+                    <Lock className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-sm sm:text-base font-black text-amber-950">
+                      Sınav Oturumunuz Henüz Başlamadı
+                    </h3>
+                    <p className="text-xs text-amber-900 leading-relaxed">
+                      {lockedSessionInfo.fullName ? (
+                        <>
+                          <strong>{lockedSessionInfo.fullName}</strong> ({lockedSessionInfo.examTitle})
+                          için kayıtlı sınav oturumu{' '}
+                        </>
+                      ) : (
+                        <>Kayıtlı sınav oturumunuz </>
+                      )}
+                      <strong>
+                        {formatDateTr(lockedSessionInfo.sessionDate)} · {lockedSessionInfo.sessionTime}
+                      </strong>{' '}
+                      tarihindedir. Oturum girişi sınav saatinden{' '}
+                      <strong>15 dakika önce ({lockedSessionWindow.opensAtTimeLabel})</strong>{' '}
+                      otomatik olarak açılır.
+                    </p>
+                  </div>
+                </div>
+
+                {lockedSessionWindow.isLocked ? (
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+                      Oturum Girişinin Açılmasına Kalan Süre
+                    </div>
+                    <div className="grid grid-cols-4 gap-2 text-center">
+                      {[
+                        { label: 'Gün', value: lockedSessionWindow.days },
+                        { label: 'Saat', value: lockedSessionWindow.hours },
+                        { label: 'Dakika', value: lockedSessionWindow.minutes },
+                        { label: 'Saniye', value: lockedSessionWindow.seconds },
+                      ].map((unit) => (
+                        <div
+                          key={unit.label}
+                          className="py-2.5 px-2 rounded-xl bg-white border border-amber-200 shadow-xs"
+                        >
+                          <div className="text-lg sm:text-xl font-black font-mono text-slate-900 leading-none">
+                            {String(unit.value).padStart(2, '0')}
+                          </div>
+                          <div className="text-[10px] font-bold uppercase text-amber-800 mt-1">
+                            {unit.label}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-xl bg-emerald-100 border border-emerald-300 text-xs font-bold text-emerald-900 flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>
+                      Oturum giriş penceresi açıldı! Şimdi "Sınavı Başlat / Devam Et" butonuna
+                      tıklayabilirsiniz.
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {statusReadyBanner && (
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900 flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>{statusReadyBanner}</span>
+              </div>
+            )}
+
             {startError && (
               <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800 space-y-2">
                 <div>{startError}</div>
@@ -944,7 +1183,11 @@ export const DenemeSinaviHub: React.FC<DenemeSinaviHubProps> = ({
                   type="text"
                   required
                   value={loginIdentifier}
-                  onChange={(e) => setLoginIdentifier(e.target.value)}
+                  onChange={(e) => {
+                    setLoginIdentifier(e.target.value);
+                    setLockedSessionInfo(null);
+                    setStatusReadyBanner(null);
+                  }}
                   placeholder="Örn: MHF-A1B2-C3D4 veya 05XXXXXXXXX"
                   className="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-teal-500"
                 />
@@ -960,29 +1203,54 @@ export const DenemeSinaviHub: React.FC<DenemeSinaviHubProps> = ({
                   required
                   maxLength={12}
                   value={loginPin}
-                  onChange={(e) => setLoginPin(e.target.value)}
+                  onChange={(e) => {
+                    setLoginPin(e.target.value);
+                    setLockedSessionInfo(null);
+                    setStatusReadyBanner(null);
+                  }}
                   placeholder="••••••"
                   className="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-teal-500"
                 />
               </div>
 
-              <button
-                type="submit"
-                disabled={startingExam}
-                className="w-full py-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold text-sm flex items-center justify-center gap-2 transition disabled:opacity-60"
-              >
-                {startingExam ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Sınav Oturumu Hazırlanıyor...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Sınavı Başlat / Devam Et</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
-              </button>
+              <div className="space-y-2.5">
+                <button
+                  type="submit"
+                  disabled={startingExam || checkingStatus}
+                  className="w-full py-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold text-sm flex items-center justify-center gap-2 transition disabled:opacity-60"
+                >
+                  {startingExam ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Sınav Oturumu Kontrol Ediliyor...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>Sınavı Başlat / Devam Et</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={checkingStatus || startingExam}
+                  onClick={() => void handleCheckSessionStatus()}
+                  className="w-full py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs flex items-center justify-center gap-2 transition disabled:opacity-60"
+                >
+                  {checkingStatus ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Oturum Durumu Sorgulanıyor...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Clock className="w-3.5 h-3.5 text-teal-700" />
+                      <span>Oturum Saati & Geri Sayım Durumunu Kontrol Et</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </form>
           </section>
         )}

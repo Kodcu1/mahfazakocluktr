@@ -1,3 +1,6 @@
+import { installMapGetOrInsertPolyfills } from './utils/mapPolyfill';
+installMapGetOrInsertPolyfills();
+
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import { AppErrorBoundary } from './components/common/AppErrorBoundary.tsx';

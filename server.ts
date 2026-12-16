@@ -48,6 +48,7 @@ import type {
 } from './src/types.ts';
 import { registerKuzgunArenaRoutes } from './src/server/kuzgunArenaRoutes.ts';
 import { registerYokAtlasAndLegalRoutes } from './src/server/yokAtlasAndLegalRoutes.ts';
+import { registerExamImportRoutes } from './src/server/examImportRoutes.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
@@ -2770,6 +2771,14 @@ async function startServer() {
     verifySupabaseBearerUser,
     getSupabasePublicConfig,
     persistSystemAnnouncementJson,
+  });
+
+  // ==========================================================================
+  // DENEME SINAVI — SUPER ADMIN MULTIMODAL BOOKLET & ANSWER KEY EXTRACTOR API
+  // ==========================================================================
+  registerExamImportRoutes(app, {
+    verifySupabaseBearerUser,
+    getConfiguredGeminiKey,
   });
 
   // Frontend Vite Dev Middleware or Static Production Dist

@@ -808,6 +808,7 @@ DECLARE
   v_exam public.scholarship_exams%ROWTYPE;
   v_session public.scholarship_exam_sessions%ROWTYPE;
   v_phone_clean text;
+  v_parent_phone_clean text;
   v_exam_code text;
   v_pin text;
   v_pin_hash text;
@@ -820,7 +821,12 @@ BEGIN
 
   v_phone_clean := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
   IF length(v_phone_clean) < 10 THEN
-    RETURN jsonb_build_object('ok', false, 'error', 'Lütfen geçerli bir telefon numarası giriniz.');
+    RETURN jsonb_build_object('ok', false, 'error', 'Lütfen geçerli bir öğrenci cep telefonu numarası giriniz.');
+  END IF;
+
+  v_parent_phone_clean := regexp_replace(coalesce(p_parent_phone, ''), '[^0-9]', '', 'g');
+  IF length(v_parent_phone_clean) < 10 THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Veli Cep Telefonu (Anne / Baba) zorunludur. Lütfen en az 10 haneli geçerli bir numara giriniz.');
   END IF;
 
   IF p_exam_track NOT IN ('LGS','YKS_TYT','KPSS') THEN
@@ -890,7 +896,7 @@ BEGIN
     v_exam_code,
     trim(p_full_name),
     v_phone_clean,
-    nullif(regexp_replace(coalesce(p_parent_phone, ''), '[^0-9]', '', 'g'), ''),
+    v_parent_phone_clean,
     p_exam_track,
     trim(coalesce(p_grade_level, '')),
     nullif(trim(coalesce(p_school_name, '')), ''),
@@ -919,6 +925,7 @@ BEGIN
       'exam_code', v_reg.exam_code,
       'access_pin', v_pin,
       'full_name', v_reg.full_name,
+      'parent_phone', v_reg.parent_phone,
       'exam_track', v_reg.exam_track,
       'grade_level', v_reg.grade_level,
       'city', v_reg.city,
@@ -1055,6 +1062,13 @@ BEGIN
   IF NOT v_exam.allow_early_test_mode AND timezone('utc', now()) < (v_session_start - interval '15 minutes') THEN
     RETURN jsonb_build_object(
       'ok', false,
+      'session_locked', true,
+      'session_date', v_session.session_date,
+      'session_time', to_char(v_session.session_time, 'HH24:MI'),
+      'entry_opens_at', v_session_start - interval '15 minutes',
+      'server_now', timezone('utc', now()),
+      'exam_title', v_exam.title,
+      'full_name', v_reg.full_name,
       'error', 'Sınav oturumunuz henüz başlamadı. Seans başlangıcından 15 dakika önce giriş açılır.'
     );
   END IF;
@@ -1748,7 +1762,7 @@ BEGIN
     'LGS, YKS-TYT ve KPSS adayları için 360° branş ve kazanım analizli online ve optik destekli genel deneme sınavı.',
     true,
     'PUBLISHED',
-    true,
+    false,
     'MIXED',
     '{
       "LGS": {"label":"LGS (8. Sınıf)","questionCount":30,"durationMinutes":45,"optionCount":4,"subjects":[{"name":"Türkçe","count":10},{"name":"Matematik","count":10},{"name":"Fen Bilimleri","count":10}]},

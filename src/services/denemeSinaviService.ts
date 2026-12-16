@@ -5,6 +5,7 @@ import {
   AdminQuestionItem,
   CandidateAttemptMeta,
   CandidateQuestionItem,
+  DEFAULT_ALLOW_EARLY_TEST_MODE,
   DEFAULT_EXAM_TRACK_CONFIGS,
   DEFAULT_SCHOLARSHIP_TIERS,
   DenemeExamTrack,
@@ -14,6 +15,7 @@ import {
   ExamPublicationStatus,
   ExamResultSummary,
   normalizeTurkishPhone,
+  validateMandatoryParentPhone,
   OmrRecognizedRow,
   OmrScannedSheetRecord,
   SavedAnswerEntry,
@@ -265,20 +267,25 @@ export async function reserveExamSessionSeat(params: {
   sessionId: string;
   fullName: string;
   phone: string;
-  parentPhone?: string;
+  parentPhone: string;
   examTrack: DenemeExamTrack;
   gradeLevel: string;
   schoolName?: string;
   city: string;
   deliveryMode?: 'ONLINE' | 'OMR';
 }): Promise<{ ok: boolean; ticket?: ExamEntryTicket; error?: string }> {
+  const parentValidation = validateMandatoryParentPhone(params.parentPhone);
+  if (!parentValidation.valid) {
+    return { ok: false, error: parentValidation.error };
+  }
+
   try {
     const { data, error } = await supabase.rpc('reserve_exam_session_seat', {
       p_exam_id: params.examId,
       p_session_id: params.sessionId,
       p_full_name: params.fullName.trim(),
       p_phone: normalizeTurkishPhone(params.phone),
-      p_parent_phone: params.parentPhone ? normalizeTurkishPhone(params.parentPhone) : '',
+      p_parent_phone: parentValidation.normalized,
       p_exam_track: params.examTrack,
       p_grade_level: params.gradeLevel.trim(),
       p_school_name: (params.schoolName || '').trim(),
@@ -299,7 +306,13 @@ export async function reserveExamSessionSeat(params: {
     if (!payload?.ok || !payload.ticket) {
       return { ok: false, error: payload?.error || 'Kayıt oluşturulamadı.' };
     }
-    return { ok: true, ticket: payload.ticket };
+    return {
+      ok: true,
+      ticket: {
+        ...payload.ticket,
+        parent_phone: payload.ticket.parent_phone || parentValidation.normalized,
+      },
+    };
   } catch (err) {
     return {
       ok: false,
@@ -352,6 +365,13 @@ export async function startScholarshipExamAttempt(
 ): Promise<{
   ok: boolean;
   already_submitted?: boolean;
+  session_locked?: boolean;
+  session_date?: string;
+  session_time?: string;
+  entry_opens_at?: string;
+  server_now?: string;
+  exam_title?: string;
+  full_name?: string;
   exam_code?: string;
   attempt?: CandidateAttemptMeta;
   questions?: CandidateQuestionItem[];
@@ -378,6 +398,13 @@ export async function startScholarshipExamAttempt(
     const payload = data as {
       ok?: boolean;
       already_submitted?: boolean;
+      session_locked?: boolean;
+      session_date?: string;
+      session_time?: string;
+      entry_opens_at?: string;
+      server_now?: string;
+      exam_title?: string;
+      full_name?: string;
       exam_code?: string;
       attempt?: CandidateAttemptMeta;
       questions?: CandidateQuestionItem[];
@@ -392,6 +419,13 @@ export async function startScholarshipExamAttempt(
       return {
         ok: false,
         already_submitted: payload?.already_submitted,
+        session_locked: payload?.session_locked,
+        session_date: payload?.session_date,
+        session_time: payload?.session_time,
+        entry_opens_at: payload?.entry_opens_at,
+        server_now: payload?.server_now,
+        exam_title: payload?.exam_title,
+        full_name: payload?.full_name,
         exam_code: payload?.exam_code,
         error: payload?.error || 'Sınav başlatılamadı.',
       };
@@ -953,12 +987,31 @@ export async function cloneAdminExam(
     title: `${sourceExam.title} (Kopya)`,
     description: sourceExam.description,
     delivery_mode: sourceExam.delivery_mode,
-    allow_early_test_mode: true,
+    allow_early_test_mode: DEFAULT_ALLOW_EARLY_TEST_MODE,
     whatsapp_number: sourceExam.whatsapp_number,
     scholarship_tiers: sourceExam.scholarship_tiers,
     exam_tracks: sourceExam.exam_tracks,
     scoring_rules: sourceExam.scoring_rules,
   });
+}
+
+export async function toggleAdminExamEarlyTestMode(
+  examId: string,
+  allowEarlyTestMode: boolean
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { error } = await supabase
+      .from('scholarship_exams')
+      .update({ allow_early_test_mode: allowEarlyTestMode })
+      .eq('id', examId);
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erken Test Modu güncellenemedi.',
+    };
+  }
 }
 
 export async function saveAdminExamSession(input: {
@@ -1654,8 +1707,8 @@ export function buildCandidatesCsvContent(rows: AdminCandidateRow[]): string {
     'Sinif',
     'Sehir',
     'Okul',
-    'Telefon',
-    'Veli Telefon',
+    'Ogrenci Telefon',
+    'Veli Telefon (Anne/Baba)',
     'Seans Tarihi',
     'Seans Saati',
     'Kanal',

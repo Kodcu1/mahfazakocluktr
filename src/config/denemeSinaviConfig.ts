@@ -138,6 +138,7 @@ export interface ExamEntryTicket {
   exam_code: string;
   access_pin: string;
   full_name: string;
+  parent_phone?: string;
   exam_track: DenemeExamTrack;
   grade_level: string;
   city: string;
@@ -386,11 +387,112 @@ export function resolveInitialDenemePortalTab(pathname: string): DenemePortalTab
   return 'basvuru';
 }
 
+export const DEFAULT_ALLOW_EARLY_TEST_MODE = false;
+export const SESSION_EARLY_ENTRY_MINUTES = 15;
+
 export function normalizeTurkishPhone(raw: string): string {
   const digits = String(raw || '').replace(/[^0-9]/g, '');
   if (digits.startsWith('90') && digits.length === 12) return digits.slice(2);
   if (digits.startsWith('0') && digits.length === 11) return digits.slice(1);
   return digits;
+}
+
+export function validateMandatoryParentPhone(raw: string): {
+  valid: boolean;
+  normalized: string;
+  error?: string;
+} {
+  const normalized = normalizeTurkishPhone(raw);
+  if (normalized.length < 10) {
+    return {
+      valid: false,
+      normalized,
+      error:
+        'Veli Cep Telefonu (Anne / Baba) zorunludur. Lütfen en az 10 haneli geçerli bir cep telefonu numarası giriniz.',
+    };
+  }
+  return { valid: true, normalized };
+}
+
+export interface SessionEntryWindowStatus {
+  isLocked: boolean;
+  sessionStartMs: number;
+  opensAtMs: number;
+  remainingMs: number;
+  days: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
+  opensAtTimeLabel: string;
+  formattedCountdown: string;
+}
+
+/**
+ * Computes whether a candidate is locked out prior to (session_date + session_time - 15 minutes)
+ * in Turkey time (Europe/Istanbul, UTC+03:00).
+ * Always enforces strict lock when allowEarlyTestMode is false (the default).
+ */
+export function computeSessionEntryWindow(params: {
+  sessionDate: string;
+  sessionTime: string;
+  allowEarlyTestMode?: boolean;
+  nowMs?: number;
+}): SessionEntryWindowStatus {
+  const allowEarly = params.allowEarlyTestMode ?? DEFAULT_ALLOW_EARLY_TEST_MODE;
+  const cleanTime = String(params.sessionTime || '00:00').trim().slice(0, 5);
+  const isoStart = `${params.sessionDate}T${cleanTime}:00+03:00`;
+  const sessionStartMs = Date.parse(isoStart);
+  const nowMs = typeof params.nowMs === 'number' ? params.nowMs : Date.now();
+
+  if (Number.isNaN(sessionStartMs)) {
+    return {
+      isLocked: false,
+      sessionStartMs: nowMs,
+      opensAtMs: nowMs,
+      remainingMs: 0,
+      days: 0,
+      hours: 0,
+      minutes: 0,
+      seconds: 0,
+      opensAtTimeLabel: cleanTime,
+      formattedCountdown: '0 dk',
+    };
+  }
+
+  const opensAtMs = sessionStartMs - SESSION_EARLY_ENTRY_MINUTES * 60 * 1000;
+  const remainingMs = Math.max(0, opensAtMs - nowMs);
+  const isLocked = !allowEarly && remainingMs > 0;
+
+  const totalSec = Math.ceil(remainingMs / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const minutes = Math.floor((totalSec % 3600) / 60);
+  const seconds = totalSec % 60;
+
+  // Format opens-at clock in Turkey time (UTC+3)
+  const trDate = new Date(opensAtMs + 3 * 60 * 60 * 1000);
+  const opensAtTimeLabel = `${String(trDate.getUTCHours()).padStart(2, '0')}:${String(
+    trDate.getUTCMinutes()
+  ).padStart(2, '0')}`;
+
+  const parts: string[] = [];
+  if (days > 0) parts.push(`${days} gün`);
+  if (hours > 0 || days > 0) parts.push(`${hours} saat`);
+  parts.push(`${minutes} dakika`);
+  if (days === 0 && hours === 0) parts.push(`${seconds} saniye`);
+
+  return {
+    isLocked,
+    sessionStartMs,
+    opensAtMs,
+    remainingMs,
+    days,
+    hours,
+    minutes,
+    seconds,
+    opensAtTimeLabel,
+    formattedCountdown: parts.join(' '),
+  };
 }
 
 export function maskPhoneNumber(phone: string): string {
@@ -414,6 +516,30 @@ export function buildExamWhatsAppEvaluationHref(params: {
   const phone = String(params.whatsappNumber || '905539879931').replace(/[^0-9]/g, '') || '905539879931';
   const text = `Merhaba Mahfaza Koçluk, deneme sınavımı tamamladım ve 15 dk ücretsiz değerlendirme randevusu almak istiyorum.\nAd Soyad: ${params.fullName}\nSınav Türü: ${formatExamTrackLabel(params.examTrack)}\nToplam Net: ${params.totalNet.toFixed(2)}\nÖn Değerlendirme: ${params.scholarshipTier}${params.examCode ? `\nSınav Kodu: ${params.examCode}` : ''}`;
   return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
+}
+
+export function buildCandidateWhatsAppHref(params: {
+  targetPhone: string;
+  recipientRole: 'student' | 'parent';
+  fullName: string;
+  examTrack: DenemeExamTrack;
+  examCode: string;
+  sessionDate?: string;
+  sessionTime?: string;
+  totalNet?: number | null;
+  scholarshipTier?: string | null;
+}): string {
+  const clean = normalizeTurkishPhone(params.targetPhone);
+  const international = clean.startsWith('90') ? clean : `90${clean}`;
+  const greeting =
+    params.recipientRole === 'parent'
+      ? `Merhaba, Mahfaza.co Akademik Koçluk ekibinden öğrenciniz ${params.fullName} için ulaşıyoruz.`
+      : `Merhaba ${params.fullName}, Mahfaza.co Akademik Koçluk ekibinden ulaşıyoruz.`;
+  const body =
+    params.totalNet !== null && params.totalNet !== undefined
+      ? `${formatExamTrackLabel(params.examTrack)} Deneme Sınavı (Kod: ${params.examCode}) 360° sonuç raporu hazırlandı. Toplam Net: ${Number(params.totalNet).toFixed(2)}${params.scholarshipTier ? ` · Ön Değerlendirme: ${params.scholarshipTier}` : ''}. Ücretsiz 15 dk değerlendirme görüşmesi için size uygun saati paylaşabilirsiniz.`
+      : `${formatExamTrackLabel(params.examTrack)} Deneme Sınavı kaydınız onaylandı (Sınav Kodu: ${params.examCode}${params.sessionDate ? ` · Seans: ${params.sessionDate} ${params.sessionTime || ''}` : ''}). Sınav girişiniz seans başlangıcından 15 dakika önce açılacaktır.`;
+  return `https://wa.me/${international}?text=${encodeURIComponent(`${greeting}\n${body}`)}`;
 }
 
 export interface ScoringQuestionInput {

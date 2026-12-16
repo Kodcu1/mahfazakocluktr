@@ -3,13 +3,32 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  buildCandidateWhatsAppHref,
+  computeSessionEntryWindow,
+  DEFAULT_ALLOW_EARLY_TEST_MODE,
   DEFAULT_EXAM_TRACK_CONFIGS,
   isDenemeSinaviRoutePath,
   resolveInitialDenemePortalTab,
   scoreExamAnswers,
   ScoringQuestionInput,
+  SESSION_EARLY_ENTRY_MINUTES,
   validateExamJsonImport,
+  validateMandatoryParentPhone,
 } from '../src/config/denemeSinaviConfig';
+import {
+  applyImportCountModeAndBuildTrackConfig,
+  detectImportFileRole,
+  ExtractedQuestionDraft,
+  mergeBookletQuestionsWithAnswerKeys,
+  parseTurkishAnswerKeyText,
+  parseTurkishQuestionsFromText,
+  reconstructTwoColumnReadingOrder,
+  stripThirdPartyPublisherNoise,
+} from '../src/config/bookletImportConfig';
+import {
+  buildAdminAnswerKeyBookletDocDefinition,
+  buildStudentExamBookletDocDefinition,
+} from '../src/services/brandedBookletPdfService';
 
 const MIGRATION_PATH = path.resolve(
   process.cwd(),
@@ -265,4 +284,415 @@ test('SQL migration guarantees non-destructive idempotency, atomic capacity lock
 
   // Early Test Mode flag isolated on registrations & attempts
   assert.match(MIGRATION_SQL, /is_test boolean NOT NULL DEFAULT false/);
+
+  // Mandatory parent phone (Anne/Baba) validation & ticket exposure in SQL RPC
+  assert.match(MIGRATION_SQL, /v_parent_phone_clean := regexp_replace/);
+  assert.match(MIGRATION_SQL, /IF length\(v_parent_phone_clean\) < 10 THEN/);
+  assert.match(MIGRATION_SQL, /'parent_phone',\s*v_reg\.parent_phone/);
+
+  // Structured session_locked response & starter seed allow_early_test_mode defaults to false
+  assert.match(MIGRATION_SQL, /'session_locked',\s*true/);
+  assert.match(
+    MIGRATION_SQL,
+    /INSERT INTO public\.scholarship_exams[\s\S]*?'PUBLISHED',\s*false,\s*'MIXED'/
+  );
 });
+
+test('Mandatory parent phone (Anne/Baba) validation rejects missing/short numbers and normalizes valid phones', () => {
+  assert.equal(validateMandatoryParentPhone('').valid, false);
+  assert.equal(validateMandatoryParentPhone('   ').valid, false);
+  assert.equal(validateMandatoryParentPhone('0555 123').valid, false);
+
+  const validLocal = validateMandatoryParentPhone('0553 987 99 31');
+  assert.equal(validLocal.valid, true);
+  assert.equal(validLocal.normalized, '5539879931');
+
+  const validIntl = validateMandatoryParentPhone('+90 (532) 111 22 33');
+  assert.equal(validIntl.valid, true);
+  assert.equal(validIntl.normalized, '5321112233');
+});
+
+test('Strict session time lock defaults early test mode to false and enforces 15-minute entry window', () => {
+  assert.equal(DEFAULT_ALLOW_EARLY_TEST_MODE, false);
+  assert.equal(SESSION_EARLY_ENTRY_MINUTES, 15);
+
+  // Session: 2026-05-16 10:00 (+03:00 Turkey time) -> Entry opens at 09:45 (+03:00)
+  // 2 days, 3 hours, 20 minutes before entry opens = 2026-05-14T06:25:00+03:00
+  const lockedNowMs = Date.parse('2026-05-14T06:25:00+03:00');
+  const locked = computeSessionEntryWindow({
+    sessionDate: '2026-05-16',
+    sessionTime: '10:00',
+    allowEarlyTestMode: DEFAULT_ALLOW_EARLY_TEST_MODE,
+    nowMs: lockedNowMs,
+  });
+  assert.equal(locked.isLocked, true);
+  assert.equal(locked.opensAtTimeLabel, '09:45');
+  assert.equal(locked.days, 2);
+  assert.equal(locked.hours, 3);
+  assert.equal(locked.minutes, 20);
+  assert.equal(locked.seconds, 0);
+
+  // Exactly 15 minutes before session start (09:45+03:00) -> Unlocked
+  const unlockedAtBoundary = computeSessionEntryWindow({
+    sessionDate: '2026-05-16',
+    sessionTime: '10:00',
+    allowEarlyTestMode: false,
+    nowMs: Date.parse('2026-05-16T09:45:00+03:00'),
+  });
+  assert.equal(unlockedAtBoundary.isLocked, false);
+
+  // Early Test Mode enabled -> Unlocked even days earlier
+  const unlockedByTestMode = computeSessionEntryWindow({
+    sessionDate: '2026-05-16',
+    sessionTime: '10:00',
+    allowEarlyTestMode: true,
+    nowMs: lockedNowMs,
+  });
+  assert.equal(unlockedByTestMode.isLocked, false);
+});
+
+test('Candidate WhatsApp helper builds clean parent and student links and CSV export preserves both phone columns', () => {
+  const parentUrl = buildCandidateWhatsAppHref({
+    targetPhone: '0553 987 99 31',
+    recipientRole: 'parent',
+    fullName: 'Zeynep Kaya',
+    examTrack: 'LGS',
+    examCode: 'MHF-1234-ABCD',
+    sessionDate: '2026-05-16',
+    sessionTime: '10:00',
+    totalNet: 24.67,
+    scholarshipTier: '%50 Başarı Bursu Adayı',
+  });
+  assert.ok(parentUrl.startsWith('https://wa.me/905539879931?text='));
+  assert.ok(decodeURIComponent(parentUrl).includes('öğrenciniz Zeynep Kaya'));
+  assert.ok(decodeURIComponent(parentUrl).includes('24.67'));
+
+  const studentUrl = buildCandidateWhatsAppHref({
+    targetPhone: '5321112233',
+    recipientRole: 'student',
+    fullName: 'Zeynep Kaya',
+    examTrack: 'YKS_TYT',
+    examCode: 'MHF-1234-ABCD',
+    sessionDate: '2026-05-16',
+    sessionTime: '10:00',
+  });
+  assert.ok(studentUrl.startsWith('https://wa.me/905321112233?text='));
+  assert.ok(decodeURIComponent(studentUrl).includes('Merhaba Zeynep Kaya'));
+
+  const serviceSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/services/denemeSinaviService.ts'),
+    'utf8'
+  );
+  assert.ok(serviceSrc.includes("'Ogrenci Telefon'"));
+  assert.ok(serviceSrc.includes("'Veli Telefon (Anne/Baba)'"));
+});
+
+test('Multi-file booklet (Sözel + Sayısal) + separate Answer Key matches across subjects and strips 3rd-party headers/footers', () => {
+  // Auto role detection
+  assert.equal(detectImportFileRole('2026_LGS_Sozel_Kitapcigi.pdf'), 'BOOKLET_SOZEL');
+  assert.equal(detectImportFileRole('LGS-Sayisal-A.pdf'), 'BOOKLET_SAYISAL');
+  assert.equal(detectImportFileRole('LGS_Cevap_Anahtari_A.pdf'), 'ANSWER_KEY');
+  assert.equal(detectImportFileRole('TYT_Genel_Deneme.pdf'), 'BOOKLET_ALL');
+
+  // Top 7% and bottom 7% header/footer stripping + 2-column reading order (left col top->bottom, then right col)
+  const twoColText = reconstructTwoColumnReadingOrder(
+    [
+      // Header in top 5% (must be stripped)
+      { str: 'www.ornek-yayinlari.com', x: 100, y: 980, width: 200 },
+      // Left column Q1
+      { str: '1. Sol sutun soru metni?', x: 40, y: 800, width: 160 },
+      { str: 'A) Birinci B) Ikinci C) Ucuncu D) Dorduncu', x: 40, y: 760, width: 180 },
+      // Right column Q2 (higher on page than left column bottom, must still come AFTER left col)
+      { str: '2. Sag sutun soru metni?', x: 340, y: 810, width: 160 },
+      { str: 'A) Alpha B) Beta C) Gama D) Delta', x: 340, y: 770, width: 180 },
+      // More left/right tokens so 2-column threshold triggers cleanly
+      { str: 'Sol satir 3', x: 45, y: 700, width: 80 },
+      { str: 'Sol satir 4', x: 45, y: 660, width: 80 },
+      { str: 'Sol satir 5', x: 45, y: 620, width: 80 },
+      { str: 'Sol satir 6', x: 45, y: 580, width: 80 },
+      { str: 'Sag satir 3', x: 345, y: 700, width: 80 },
+      { str: 'Sag satir 4', x: 345, y: 660, width: 80 },
+      { str: 'Sag satir 5', x: 345, y: 620, width: 80 },
+      { str: 'Sag satir 6', x: 345, y: 580, width: 80 },
+      // Footer in bottom 4% (must be stripped)
+      { str: 'Sayfa 12', x: 260, y: 25, width: 60 },
+    ],
+    600,
+    1000,
+    { yOrigin: 'pdf-bottom' }
+  );
+
+  assert.equal(twoColText.includes('ornek-yayinlari'), false);
+  assert.equal(twoColText.includes('Sayfa 12'), false);
+  assert.ok(twoColText.indexOf('1. Sol sutun') < twoColText.indexOf('2. Sag sutun'));
+  assert.equal(stripThirdPartyPublisherNoise('www.test.com\n© 2026 Yayınevi\nGerçek soru'), 'Gerçek soru');
+
+  // Parse Sözel + Sayısal booklets (both restarting numbering at #1 per subject!)
+  const sozelRaw = `
+TÜRKÇE TESTİ
+1. Paragrafta ana düşünce nedir?
+A) Çalışmak B) Planlamak C) Dinlenmek D) Okumak
+2. Şekildeki tabloya göre hangisi doğrudur?
+A) I B) II C) III D) IV
+T.C. İNKILAP TARİHİ VE ATATÜRKÇÜLÜK
+1. Amasya Genelgesi hangi yılda yayımlandı?
+A) 1918 B) 1919 C) 1920 D) 1921
+`;
+  const sayisalRaw = `
+MATEMATİK TESTİ
+1. 2^5 + 2^5 işleminin sonucu kaçtır?
+A) 32 B) 64 C) 128 D) 256
+FEN BİLİMLERİ TESTİ
+1. DNA'nın yapı birimi aşağıdakilerden hangisidir?
+A) Gen B) Kromozom C) Nükleotid D) Hücre
+`;
+  const answerKeyRaw = `
+TÜRKÇE: 1-B 2-D
+T.C. İNKILAP TARİHİ: 1-B
+MATEMATİK: 1-B
+FEN BİLİMLERİ: 1-C
+`;
+
+  const sozelQs = parseTurkishQuestionsFromText(sozelRaw, {
+    examTrack: 'LGS',
+    sourceFileName: 'LGS_Sozel.pdf',
+  });
+  const sayisalQs = parseTurkishQuestionsFromText(sayisalRaw, {
+    examTrack: 'LGS',
+    sourceFileName: 'LGS_Sayisal.pdf',
+  });
+  const keys = parseTurkishAnswerKeyText(answerKeyRaw, 'LGS');
+
+  const merged = mergeBookletQuestionsWithAnswerKeys([...sozelQs, ...sayisalQs], keys, 'LGS');
+  assert.equal(merged.questions.length, 5);
+  assert.equal(merged.matchedCount, 5);
+  assert.equal(merged.missingCount, 0);
+
+  // Check exact per-subject matches + visual cue detection on Q2
+  const turkce1 = merged.questions.find((q) => q.subject === 'Türkçe' && q.original_question_order === 1);
+  const turkce2 = merged.questions.find((q) => q.subject === 'Türkçe' && q.original_question_order === 2);
+  const inkilap1 = merged.questions.find((q) => q.subject.includes('İnkılap'));
+  const mat1 = merged.questions.find((q) => q.subject === 'Matematik');
+  const fen1 = merged.questions.find((q) => q.subject === 'Fen Bilimleri');
+
+  assert.equal(turkce1?.correct_option, 'B');
+  assert.equal(turkce2?.correct_option, 'D');
+  assert.equal(turkce2?.needs_visual, true);
+  assert.equal(inkilap1?.correct_option, 'B');
+  assert.equal(mat1?.correct_option, 'B');
+  assert.equal(fen1?.correct_option, 'C');
+});
+
+test('Full-booklet dynamic track sync (90 LGS / 120 TYT) vs Curated 30/40 subset renumbering works accurately', () => {
+  const buildDrafts = (
+    track: 'LGS' | 'YKS_TYT',
+    dist: Array<{ subject: string; count: number }>
+  ): ExtractedQuestionDraft[] => {
+    const out: ExtractedQuestionDraft[] = [];
+    const labels: Array<'A' | 'B' | 'C' | 'D' | 'E'> =
+      track === 'LGS' ? ['A', 'B', 'C', 'D'] : ['A', 'B', 'C', 'D', 'E'];
+    let idx = 0;
+    for (const d of dist) {
+      for (let i = 1; i <= d.count; i += 1) {
+        idx += 1;
+        out.push({
+          id: `${track}_${d.subject}_${i}`,
+          sourceFileName: `${track}.pdf`,
+          pageNumber: Math.ceil(idx / 4),
+          exam_track: track,
+          subject: d.subject,
+          original_question_order: i,
+          question_order: idx,
+          topic: d.subject,
+          learning_outcome: '',
+          question_text: `${d.subject} Soru ${i}`,
+          options: labels.map((l) => ({ option_label: l, option_text: `${l} şıkkı` })),
+          correct_option: labels[i % labels.length],
+          explanation: 'Örnek açıklama',
+          difficulty: 'MEDIUM',
+          needs_visual: false,
+          selected: true,
+        });
+      }
+    }
+    return out;
+  };
+
+  // 1. Full 90-question LGS booklet (50 Sözel + 40 Sayısal)
+  const lgs90 = buildDrafts('LGS', [
+    { subject: 'Türkçe', count: 20 },
+    { subject: 'T.C. İnkılap Tarihi ve Atatürkçülük', count: 10 },
+    { subject: 'Din Kültürü ve Ahlak Bilgisi', count: 10 },
+    { subject: 'İngilizce', count: 10 },
+    { subject: 'Matematik', count: 20 },
+    { subject: 'Fen Bilimleri', count: 20 },
+  ]);
+
+  const lgsFull = applyImportCountModeAndBuildTrackConfig({
+    questions: lgs90,
+    examTrack: 'LGS',
+    mode: 'FULL_BOOKLET',
+  });
+  assert.equal(lgsFull.finalQuestions.length, 90);
+  assert.equal(lgsFull.updatedTrackConfig.questionCount, 90);
+  assert.equal(lgsFull.updatedTrackConfig.durationMinutes, 155);
+  assert.equal(lgsFull.updatedTrackConfig.subjects.length, 6);
+  assert.equal(lgsFull.finalQuestions[0].question_order, 1);
+  assert.equal(lgsFull.finalQuestions[89].question_order, 90);
+
+  // Curated 30-question LGS subset auto-renumbered 1..30
+  const lgsCurated30 = applyImportCountModeAndBuildTrackConfig({
+    questions: lgs90,
+    examTrack: 'LGS',
+    mode: 'CURATED_30_40',
+    curatedTargetCount: 30,
+  });
+  assert.equal(lgsCurated30.finalQuestions.length, 30);
+  assert.equal(lgsCurated30.updatedTrackConfig.questionCount, 30);
+  assert.deepEqual(
+    lgsCurated30.finalQuestions.map((q) => q.question_order),
+    Array.from({ length: 30 }, (_, i) => i + 1)
+  );
+
+  // 2. Full 120-question YKS-TYT booklet -> 165 minutes + Curated 40 subset
+  const tyt120 = buildDrafts('YKS_TYT', [
+    { subject: 'Türkçe', count: 40 },
+    { subject: 'Sosyal Bilimler', count: 20 },
+    { subject: 'Matematik', count: 40 },
+    { subject: 'Fen Bilimleri', count: 20 },
+  ]);
+
+  const tytFull = applyImportCountModeAndBuildTrackConfig({
+    questions: tyt120,
+    examTrack: 'YKS_TYT',
+    mode: 'FULL_BOOKLET',
+  });
+  assert.equal(tytFull.finalQuestions.length, 120);
+  assert.equal(tytFull.updatedTrackConfig.questionCount, 120);
+  assert.equal(tytFull.updatedTrackConfig.durationMinutes, 165);
+
+  const tytCurated40 = applyImportCountModeAndBuildTrackConfig({
+    questions: tyt120,
+    examTrack: 'YKS_TYT',
+    mode: 'CURATED_30_40',
+    curatedTargetCount: 40,
+  });
+  assert.equal(tytCurated40.finalQuestions.length, 40);
+  assert.equal(tytCurated40.updatedTrackConfig.questionCount, 40);
+  assert.equal(tytCurated40.finalQuestions[39].question_order, 40);
+
+  // 3. Branded Mahfaza A4 Student Booklet omits secret answer key while Admin Answer Key includes it
+  const studentPdfDoc = buildStudentExamBookletDocDefinition({
+    examTitle: 'Mahfaza LGS Genel Deneme',
+    examTrack: 'LGS',
+    trackConfig: lgsCurated30.updatedTrackConfig,
+    questions: lgsCurated30.finalQuestions.slice(0, 4).map((q) => ({
+      question_order: q.question_order,
+      subject: q.subject,
+      topic: q.topic,
+      question_text: q.question_text,
+      options: q.options,
+      correct_option: q.correct_option,
+      explanation: 'GIZLI_COZUM_METNI_999',
+    })),
+  });
+  const studentDocJson = JSON.stringify(studentPdfDoc);
+  assert.ok(studentDocJson.includes('MAHFAZA'));
+  assert.equal(studentDocJson.includes('GIZLI_COZUM_METNI_999'), false);
+
+  const adminKeyPdfDoc = buildAdminAnswerKeyBookletDocDefinition({
+    examTitle: 'Mahfaza LGS Genel Deneme',
+    examTrack: 'LGS',
+    trackConfig: lgsCurated30.updatedTrackConfig,
+    questions: lgsCurated30.finalQuestions.slice(0, 4).map((q) => ({
+      question_order: q.question_order,
+      subject: q.subject,
+      topic: q.topic,
+      question_text: q.question_text,
+      options: q.options,
+      correct_option: q.correct_option,
+      explanation: 'GIZLI_COZUM_METNI_999',
+    })),
+  });
+  const adminDocJson = JSON.stringify(adminKeyPdfDoc);
+  assert.ok(adminDocJson.includes('YÖNETİCİ CEVAP ANAHTARI'));
+  assert.ok(adminDocJson.includes('GIZLI_COZUM_METNI_999'));
+});
+
+test('Map & WeakMap getOrInsert / getOrInsertComputed polyfill works cleanly on legacy runtimes', async () => {
+  const { installMapGetOrInsertPolyfills } = await import('../src/utils/mapPolyfill');
+
+  // Create clean mock prototypes without native methods to simulate older browsers
+  class LegacyMap<K, V> {
+    private inner = new Map<K, V>();
+    has(k: K) {
+      return this.inner.has(k);
+    }
+    get(k: K) {
+      return this.inner.get(k);
+    }
+    set(k: K, v: V) {
+      this.inner.set(k, v);
+      return this;
+    }
+  }
+  class LegacyWeakMap<K extends object, V> {
+    private inner = new WeakMap<K, V>();
+    has(k: K) {
+      return this.inner.has(k);
+    }
+    get(k: K) {
+      return this.inner.get(k);
+    }
+    set(k: K, v: V) {
+      this.inner.set(k, v);
+      return this;
+    }
+  }
+
+  installMapGetOrInsertPolyfills({
+    mapProto: LegacyMap.prototype,
+    weakMapProto: LegacyWeakMap.prototype,
+  });
+
+  const m = new LegacyMap<string, number | undefined>() as unknown as LegacyMap<string, number | undefined> & {
+    getOrInsert: (k: string, d: number | undefined) => number | undefined;
+    getOrInsertComputed: (k: string, cb: (k: string) => number | undefined) => number | undefined;
+  };
+
+  assert.equal(m.getOrInsert('a', 0), 0);
+  // Existing falsy value (0) must be preserved
+  assert.equal(m.getOrInsert('a', 99), 0);
+
+  let computeCalls = 0;
+  assert.equal(
+    m.getOrInsertComputed('b', () => {
+      computeCalls += 1;
+      return undefined;
+    }),
+    undefined
+  );
+  // Existing undefined value must be preserved without re-invoking callback
+  assert.equal(
+    m.getOrInsertComputed('b', () => {
+      computeCalls += 1;
+      return 123;
+    }),
+    undefined
+  );
+  assert.equal(computeCalls, 1);
+
+  const wm = new LegacyWeakMap<object, string>() as unknown as LegacyWeakMap<object, string> & {
+    getOrInsert: (k: object, d: string) => string;
+    getOrInsertComputed: (k: object, cb: (k: object) => string) => string;
+  };
+  const keyObj1 = {};
+  const keyObj2 = {};
+  assert.equal(wm.getOrInsert(keyObj1, 'first'), 'first');
+  assert.equal(wm.getOrInsert(keyObj1, 'second'), 'first');
+  assert.equal(wm.getOrInsertComputed(keyObj2, () => 'computed'), 'computed');
+  assert.equal(wm.getOrInsertComputed(keyObj2, () => 'other'), 'computed');
+});
+
+
+
