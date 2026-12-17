@@ -287,65 +287,63 @@ export const DEFAULT_EXAM_TRACK_CONFIGS: Record<DenemeExamTrack, ExamTrackConfig
     track: 'LGS',
     label: 'LGS (8. Sınıf)',
     shortLabel: 'LGS',
-    questionCount: 30,
-    durationMinutes: 45,
+    questionCount: 90,
+    durationMinutes: 155,
     optionCount: 4,
     wrongPenaltyDivisor: 3,
     subjects: [
-      { name: 'Türkçe', count: 10 },
-      { name: 'Matematik', count: 10 },
-      { name: 'Fen Bilimleri', count: 10 },
+      { name: 'Türkçe', count: 20 },
+      { name: 'T.C. İnkılap Tarihi ve Atatürkçülük', count: 10 },
+      { name: 'Din Kültürü ve Ahlak Bilgisi', count: 10 },
+      { name: 'İngilizce', count: 10 },
+      { name: 'Matematik', count: 20 },
+      { name: 'Fen Bilimleri', count: 20 },
     ],
   },
   YKS_TYT: {
     track: 'YKS_TYT',
     label: 'YKS-TYT',
     shortLabel: 'YKS-TYT',
-    questionCount: 40,
-    durationMinutes: 50,
+    questionCount: 120,
+    durationMinutes: 165,
     optionCount: 5,
     wrongPenaltyDivisor: 4,
     subjects: [
-      { name: 'Türkçe', count: 15 },
-      { name: 'Matematik', count: 15 },
-      { name: 'Fen Bilimleri', count: 5 },
-      { name: 'Sosyal Bilimler', count: 5 },
+      { name: 'Türkçe', count: 40 },
+      { name: 'Sosyal Bilimler', count: 20 },
+      { name: 'Temel Matematik', count: 40 },
+      { name: 'Fen Bilimleri', count: 20 },
     ],
   },
   KPSS: {
     track: 'KPSS',
     label: 'KPSS Genel Yetenek & Kültür',
     shortLabel: 'KPSS',
-    questionCount: 40,
-    durationMinutes: 50,
+    questionCount: 120,
+    durationMinutes: 130,
     optionCount: 5,
     wrongPenaltyDivisor: 4,
     subjects: [
-      { name: 'Türkçe', count: 15 },
-      { name: 'Matematik', count: 15 },
-      {
-        name: 'Genel Kültür',
-        count: 10,
-        subtopics: [
-          { name: 'Tarih', count: 4 },
-          { name: 'Coğrafya', count: 3 },
-          { name: 'Vatandaşlık', count: 3 },
-        ],
-      },
+      { name: 'Türkçe', count: 30 },
+      { name: 'Matematik', count: 30 },
+      { name: 'Tarih', count: 27 },
+      { name: 'Coğrafya', count: 18 },
+      { name: 'Vatandaşlık', count: 9 },
+      { name: 'Güncel Bilgiler', count: 6 },
     ],
   },
 };
 
 export const DEFAULT_SCHOLARSHIP_TIERS: ScholarshipTierRule[] = [
-  { track: 'LGS', min_net: 24, label: '%50 Başarı Bursu Adayı' },
-  { track: 'LGS', min_net: 18, label: '%30 Başarı Bursu Adayı' },
-  { track: 'LGS', min_net: 12, label: '%15 Teşvik Bursu Adayı' },
-  { track: 'YKS_TYT', min_net: 32, label: '%50 Başarı Bursu Adayı' },
-  { track: 'YKS_TYT', min_net: 24, label: '%30 Başarı Bursu Adayı' },
-  { track: 'YKS_TYT', min_net: 16, label: '%15 Teşvik Bursu Adayı' },
-  { track: 'KPSS', min_net: 32, label: '%50 Başarı Bursu Adayı' },
-  { track: 'KPSS', min_net: 24, label: '%30 Başarı Bursu Adayı' },
-  { track: 'KPSS', min_net: 16, label: '%15 Teşvik Bursu Adayı' },
+  { track: 'LGS', min_net: 72, label: '%50 Başarı Bursu Adayı' },
+  { track: 'LGS', min_net: 58, label: '%30 Başarı Bursu Adayı' },
+  { track: 'LGS', min_net: 45, label: '%15 Teşvik Bursu Adayı' },
+  { track: 'YKS_TYT', min_net: 90, label: '%50 Başarı Bursu Adayı' },
+  { track: 'YKS_TYT', min_net: 72, label: '%30 Başarı Bursu Adayı' },
+  { track: 'YKS_TYT', min_net: 54, label: '%15 Teşvik Bursu Adayı' },
+  { track: 'KPSS', min_net: 90, label: '%50 Başarı Bursu Adayı' },
+  { track: 'KPSS', min_net: 72, label: '%30 Başarı Bursu Adayı' },
+  { track: 'KPSS', min_net: 54, label: '%15 Teşvik Bursu Adayı' },
 ];
 
 export const EXAM_PUBLICATION_STATUS_LABELS: Record<ExamPublicationStatus, string> = {
@@ -737,7 +735,7 @@ export interface ExamJsonImportValidationReport {
 
 export function validateExamJsonImport(
   rawText: string,
-  options: { requireFull110Bundle?: boolean } = {}
+  options: { requireFull330Bundle?: boolean } = {}
 ): ExamJsonImportValidationReport {
   const countsByTrack: Record<DenemeExamTrack, number> = { LGS: 0, YKS_TYT: 0, KPSS: 0 };
   const subjectsByTrack: Record<DenemeExamTrack, Record<string, number>> = {
@@ -799,7 +797,9 @@ export function validateExamJsonImport(
     const q = item as Record<string, unknown>;
     const track = String(q.exam_track || '').trim().toUpperCase() as DenemeExamTrack;
     if (!['LGS', 'YKS_TYT', 'KPSS'].includes(track)) {
-      errors.push(`${label}: geçersiz exam_track ("${String(q.exam_track || '')}"). LGS, YKS_TYT veya KPSS olmalı.`);
+      errors.push(
+        `${label}: geçersiz exam_track ("${String(q.exam_track || '')}"). LGS, YKS_TYT veya KPSS olmalı.`
+      );
       return;
     }
 
@@ -826,7 +826,9 @@ export function validateExamJsonImport(
       : {}) as QuestionAssetMetadata;
 
     if (!text && !assetMeta.image_path) {
-      errors.push(`${label} (${track} #${order}): soru metni veya soru görseli (asset_metadata.image_path) zorunludur.`);
+      errors.push(
+        `${label} (${track} #${order}): soru metni veya soru görseli (asset_metadata.image_path) zorunludur.`
+      );
     }
 
     if (assetMeta.image_path) {
@@ -839,7 +841,8 @@ export function validateExamJsonImport(
     }
 
     const expectedOptions = DEFAULT_EXAM_TRACK_CONFIGS[track].optionCount;
-    const allowedLabels = expectedOptions === 4 ? ['A', 'B', 'C', 'D'] : ['A', 'B', 'C', 'D', 'E'];
+    const allowedLabels: Array<'A' | 'B' | 'C' | 'D' | 'E'> =
+      expectedOptions === 4 ? ['A', 'B', 'C', 'D'] : ['A', 'B', 'C', 'D', 'E'];
 
     const opts = Array.isArray(q.options) ? q.options : [];
     if (opts.length !== expectedOptions) {
@@ -850,10 +853,40 @@ export function validateExamJsonImport(
 
     const seenOptLabels = new Set<string>();
     const normalizedOpts: ExamJsonQuestionInput['options'] = [];
-    for (const rawOpt of opts) {
-      if (!rawOpt || typeof rawOpt !== 'object') continue;
+    for (let optIdx = 0; optIdx < opts.length; optIdx += 1) {
+      const rawOpt = opts[optIdx];
+
+      // Support plain string array format: ["A metni", "B metni", ...]
+      if (typeof rawOpt === 'string') {
+        const optLabel = allowedLabels[optIdx];
+        if (!optLabel) {
+          errors.push(`${label} (${track} #${order}): fazla şık tespit edildi.`);
+          continue;
+        }
+        const cleanedText = rawOpt
+          .trim()
+          .replace(new RegExp(`^${optLabel}\\s*[).:\\-]\\s*`, 'i'), '')
+          .trim();
+        if (!cleanedText) {
+          errors.push(`${label} (${track} #${order} ${optLabel}): şık metni boş olamaz.`);
+        }
+        seenOptLabels.add(optLabel);
+        normalizedOpts.push({
+          option_label: optLabel,
+          option_text: cleanedText,
+          option_asset_path: null,
+        });
+        continue;
+      }
+
+      if (!rawOpt || typeof rawOpt !== 'object') {
+        errors.push(`${label} (${track} #${order}): geçersiz şık formatı.`);
+        continue;
+      }
+
       const o = rawOpt as Record<string, unknown>;
-      const optLabel = String(o.option_label || '').trim().toUpperCase() as 'A' | 'B' | 'C' | 'D' | 'E';
+      const rawLabel = o.option_label ?? o.label ?? allowedLabels[optIdx] ?? '';
+      const optLabel = String(rawLabel).trim().toUpperCase() as 'A' | 'B' | 'C' | 'D' | 'E';
       if (!allowedLabels.includes(optLabel)) {
         errors.push(`${label} (${track} #${order}): geçersiz şık etiketi "${optLabel}".`);
         continue;
@@ -862,10 +895,12 @@ export function validateExamJsonImport(
         errors.push(`${label} (${track} #${order}): mükerrer şık etiketi "${optLabel}".`);
       }
       seenOptLabels.add(optLabel);
-      const optText = String(o.option_text || '').trim();
+      const optText = String(o.option_text ?? o.text ?? '').trim();
       const optAsset = o.option_asset_path ? String(o.option_asset_path).trim() : null;
       if (!optText && !optAsset) {
-        errors.push(`${label} (${track} #${order} ${optLabel}): şık metni veya görseli zorunludur.`);
+        errors.push(
+          `${label} (${track} #${order} ${optLabel}): şık metni veya görseli zorunludur.`
+        );
       }
       if (optAsset) {
         if (optAsset.includes('..') || /^(javascript:)/i.test(optAsset)) {
@@ -881,7 +916,12 @@ export function validateExamJsonImport(
       });
     }
 
-    const correctOpt = String(q.correct_option || '').trim().toUpperCase() as 'A' | 'B' | 'C' | 'D' | 'E';
+    const correctOpt = String(q.correct_option || '').trim().toUpperCase() as
+      | 'A'
+      | 'B'
+      | 'C'
+      | 'D'
+      | 'E';
     if (!allowedLabels.includes(correctOpt)) {
       errors.push(
         `${label} (${track} #${order}): correct_option ("${correctOpt}") ${allowedLabels.join('/')} aralığında olmalı.`
@@ -910,7 +950,7 @@ export function validateExamJsonImport(
     });
   });
 
-  if (options.requireFull110Bundle) {
+  if (options.requireFull330Bundle) {
     (['LGS', 'YKS_TYT', 'KPSS'] as DenemeExamTrack[]).forEach((track) => {
       const spec = DEFAULT_EXAM_TRACK_CONFIGS[track];
       if (countsByTrack[track] !== spec.questionCount) {
@@ -932,7 +972,7 @@ export function validateExamJsonImport(
       const spec = DEFAULT_EXAM_TRACK_CONFIGS[track];
       if (countsByTrack[track] > 0 && countsByTrack[track] !== spec.questionCount) {
         warnings.push(
-          `${track} alanında ${countsByTrack[track]} soru bulundu (tam sınav standardı: ${spec.questionCount} soru).`
+          `${track} alanında ${countsByTrack[track]} soru bulundu (MEB/ÖSYM tam sınav standardı: ${spec.questionCount} soru).`
         );
       }
     });
@@ -952,8 +992,8 @@ export function validateExamJsonImport(
 
 export function buildExamJsonImportTemplate(): ExamJsonImportPayload {
   return {
-    bundle_name: 'mahfaza_bursluluk_2027_110_soru',
-    version_note: 'LGS 30 + YKS-TYT 40 + KPSS 40 Örnek Şablon',
+    bundle_name: 'mahfaza_bursluluk_2027_meb_osym_330_soru',
+    version_note: 'LGS 90 + YKS-TYT 120 + KPSS 120 MEB/ÖSYM Müfredat Şablonu',
     questions: [
       {
         exam_track: 'LGS',
@@ -975,11 +1015,11 @@ export function buildExamJsonImportTemplate(): ExamJsonImportPayload {
       },
       {
         exam_track: 'YKS_TYT',
-        subject: 'Matematik',
+        subject: 'Temel Matematik',
         topic: 'Fonksiyonlar',
         learning_outcome: 'Doğrusal fonksiyon değerini hesaplar.',
         question_order: 1,
-        question_text: 'Örnek YKS-TYT Matematik soru metni...',
+        question_text: 'Örnek YKS-TYT Temel Matematik soru metni...',
         difficulty: 'MEDIUM',
         asset_metadata: { image_path: null, image_alt: null },
         options: [
@@ -994,11 +1034,11 @@ export function buildExamJsonImportTemplate(): ExamJsonImportPayload {
       },
       {
         exam_track: 'KPSS',
-        subject: 'Genel Kültür',
-        topic: 'Tarih',
+        subject: 'Tarih',
+        topic: 'Millî Mücadele Dönemi',
         learning_outcome: 'Millî Mücadele dönemini kavrar.',
         question_order: 1,
-        question_text: 'Örnek KPSS Genel Kültür soru metni...',
+        question_text: 'Örnek KPSS Tarih soru metni...',
         difficulty: 'EASY',
         asset_metadata: { image_path: null, image_alt: null },
         options: [

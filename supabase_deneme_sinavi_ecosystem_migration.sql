@@ -1031,7 +1031,7 @@ DECLARE
   v_session public.scholarship_exam_sessions%ROWTYPE;
   v_attempt public.scholarship_exam_attempts%ROWTYPE;
   v_version_id uuid;
-  v_duration_min integer := 50;
+  v_duration_min integer := 165;
   v_session_start timestamptz;
   v_questions jsonb;
   v_saved_answers jsonb;
@@ -1100,11 +1100,11 @@ BEGIN
     END IF;
 
     IF v_reg.exam_track = 'LGS' THEN
-      v_duration_min := coalesce((v_exam.exam_tracks -> 'LGS' ->> 'durationMinutes')::integer, 45);
+      v_duration_min := coalesce((v_exam.exam_tracks -> 'LGS' ->> 'durationMinutes')::integer, 155);
     ELSIF v_reg.exam_track = 'KPSS' THEN
-      v_duration_min := coalesce((v_exam.exam_tracks -> 'KPSS' ->> 'durationMinutes')::integer, 50);
+      v_duration_min := coalesce((v_exam.exam_tracks -> 'KPSS' ->> 'durationMinutes')::integer, 130);
     ELSE
-      v_duration_min := coalesce((v_exam.exam_tracks -> 'YKS_TYT' ->> 'durationMinutes')::integer, 50);
+      v_duration_min := coalesce((v_exam.exam_tracks -> 'YKS_TYT' ->> 'durationMinutes')::integer, 165);
     END IF;
 
     INSERT INTO public.scholarship_exam_attempts (
@@ -1765,9 +1765,9 @@ BEGIN
     false,
     'MIXED',
     '{
-      "LGS": {"label":"LGS (8. Sınıf)","questionCount":30,"durationMinutes":45,"optionCount":4,"subjects":[{"name":"Türkçe","count":10},{"name":"Matematik","count":10},{"name":"Fen Bilimleri","count":10}]},
-      "YKS_TYT": {"label":"YKS-TYT","questionCount":40,"durationMinutes":50,"optionCount":5,"subjects":[{"name":"Türkçe","count":15},{"name":"Matematik","count":15},{"name":"Fen Bilimleri","count":5},{"name":"Sosyal Bilimler","count":5}]},
-      "KPSS": {"label":"KPSS Genel Yetenek & Kültür","questionCount":40,"durationMinutes":50,"optionCount":5,"subjects":[{"name":"Türkçe","count":15},{"name":"Matematik","count":15},{"name":"Genel Kültür","count":10}]}
+      "LGS": {"track":"LGS","label":"LGS (8. Sınıf)","shortLabel":"LGS","questionCount":90,"durationMinutes":155,"optionCount":4,"wrongPenaltyDivisor":3,"subjects":[{"name":"Türkçe","count":20},{"name":"T.C. İnkılap Tarihi ve Atatürkçülük","count":10},{"name":"Din Kültürü ve Ahlak Bilgisi","count":10},{"name":"İngilizce","count":10},{"name":"Matematik","count":20},{"name":"Fen Bilimleri","count":20}]},
+      "YKS_TYT": {"track":"YKS_TYT","label":"YKS-TYT","shortLabel":"YKS-TYT","questionCount":120,"durationMinutes":165,"optionCount":5,"wrongPenaltyDivisor":4,"subjects":[{"name":"Türkçe","count":40},{"name":"Sosyal Bilimler","count":20},{"name":"Temel Matematik","count":40},{"name":"Fen Bilimleri","count":20}]},
+      "KPSS": {"track":"KPSS","label":"KPSS Genel Yetenek & Kültür","shortLabel":"KPSS","questionCount":120,"durationMinutes":130,"optionCount":5,"wrongPenaltyDivisor":4,"subjects":[{"name":"Türkçe","count":30},{"name":"Matematik","count":30},{"name":"Tarih","count":27},{"name":"Coğrafya","count":18},{"name":"Vatandaşlık","count":9},{"name":"Güncel Bilgiler","count":6}]}
     }'::jsonb,
     '{
       "LGS": {"wrongPenaltyDivisor": 3},
@@ -1775,15 +1775,15 @@ BEGIN
       "KPSS": {"wrongPenaltyDivisor": 4}
     }'::jsonb,
     '[
-      {"track":"LGS","min_net":24,"label":"%50 Başarı Bursu Adayı"},
-      {"track":"LGS","min_net":18,"label":"%30 Başarı Bursu Adayı"},
-      {"track":"LGS","min_net":12,"label":"%15 Teşvik Bursu Adayı"},
-      {"track":"YKS_TYT","min_net":32,"label":"%50 Başarı Bursu Adayı"},
-      {"track":"YKS_TYT","min_net":24,"label":"%30 Başarı Bursu Adayı"},
-      {"track":"YKS_TYT","min_net":16,"label":"%15 Teşvik Bursu Adayı"},
-      {"track":"KPSS","min_net":32,"label":"%50 Başarı Bursu Adayı"},
-      {"track":"KPSS","min_net":24,"label":"%30 Başarı Bursu Adayı"},
-      {"track":"KPSS","min_net":16,"label":"%15 Teşvik Bursu Adayı"}
+      {"track":"LGS","min_net":72,"label":"%50 Başarı Bursu Adayı"},
+      {"track":"LGS","min_net":58,"label":"%30 Başarı Bursu Adayı"},
+      {"track":"LGS","min_net":45,"label":"%15 Teşvik Bursu Adayı"},
+      {"track":"YKS_TYT","min_net":90,"label":"%50 Başarı Bursu Adayı"},
+      {"track":"YKS_TYT","min_net":72,"label":"%30 Başarı Bursu Adayı"},
+      {"track":"YKS_TYT","min_net":54,"label":"%15 Teşvik Bursu Adayı"},
+      {"track":"KPSS","min_net":90,"label":"%50 Başarı Bursu Adayı"},
+      {"track":"KPSS","min_net":72,"label":"%30 Başarı Bursu Adayı"},
+      {"track":"KPSS","min_net":54,"label":"%15 Teşvik Bursu Adayı"}
     ]'::jsonb,
     '905539879931'
   )

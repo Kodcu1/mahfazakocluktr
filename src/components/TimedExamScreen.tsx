@@ -61,8 +61,33 @@ export const TimedExamScreen: React.FC<TimedExamScreenProps> = ({
     Record<string, { selected_option: 'A' | 'B' | 'C' | 'D' | 'E' | null; is_flagged: boolean }>
   >(() => ({ ...initialSavedAnswers }));
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [activeSubjectTab, setActiveSubjectTab] = useState<string>('ALL');
   const [tabSwitchCount, setTabSwitchCount] = useState(attempt.tab_switch_count || 0);
   const [tabWarningVisible, setTabWarningVisible] = useState(false);
+
+  const subjectTabs = useMemo(() => {
+    const ordered: Array<{ name: string; firstIndex: number; total: number; answered: number }> = [];
+    const lookup = new Map<string, number>();
+    questions.forEach((q, idx) => {
+      const subj = (q.subject || 'Genel').trim();
+      const isAnswered = Boolean(answers[q.id]?.selected_option);
+      const existingIdx = lookup.get(subj);
+      if (existingIdx === undefined) {
+        lookup.set(subj, ordered.length);
+        ordered.push({ name: subj, firstIndex: idx, total: 1, answered: isAnswered ? 1 : 0 });
+      } else {
+        ordered[existingIdx].total += 1;
+        if (isAnswered) ordered[existingIdx].answered += 1;
+      }
+    });
+    return ordered;
+  }, [questions, answers]);
+
+  const paletteItems = useMemo(() => {
+    return questions
+      .map((q, idx) => ({ q, idx }))
+      .filter(({ q }) => activeSubjectTab === 'ALL' || (q.subject || 'Genel').trim() === activeSubjectTab);
+  }, [questions, activeSubjectTab]);
 
   const [syncState, setSyncState] = useState<SyncState>('saved');
   const [lastSyncedAt, setLastSyncedAt] = useState<string>(() =>
@@ -638,8 +663,45 @@ export const TimedExamScreen: React.FC<TimedExamScreenProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-5 sm:grid-cols-8 lg:grid-cols-5 gap-2">
-              {questions.map((q, idx) => {
+            {/* Subject-Tab Quick Filter & Direct Jump (Essential for 90–120 Question Exams) */}
+            {subjectTabs.length > 1 && (
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveSubjectTab('ALL')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                    activeSubjectTab === 'ALL'
+                      ? 'bg-slate-900 border-slate-900 text-white'
+                      : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Tümü ({questions.length})
+                </button>
+                {subjectTabs.map((st) => {
+                  const isActive = activeSubjectTab === st.name;
+                  return (
+                    <button
+                      key={st.name}
+                      type="button"
+                      onClick={() => {
+                        setActiveSubjectTab(st.name);
+                        setCurrentIndex(st.firstIndex);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                        isActive
+                          ? 'bg-teal-700 border-teal-700 text-white'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-teal-50 hover:border-teal-300'
+                      }`}
+                    >
+                      {st.name} ({st.answered}/{st.total})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="grid grid-cols-5 sm:grid-cols-8 lg:grid-cols-5 gap-2 max-h-[420px] overflow-y-auto pr-0.5">
+              {paletteItems.map(({ q, idx }) => {
                 const entry = answers[q.id];
                 const isCurrent = idx === currentIndex;
                 const isAnswered = Boolean(entry?.selected_option);

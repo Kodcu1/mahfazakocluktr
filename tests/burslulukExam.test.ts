@@ -36,118 +36,96 @@ const MIGRATION_PATH = path.resolve(
 );
 const MIGRATION_SQL = fs.readFileSync(MIGRATION_PATH, 'utf8');
 
-function buildFull110QuestionBundle() {
+function buildTrackQuestions(track: 'LGS' | 'YKS_TYT' | 'KPSS') {
+  const cfg = DEFAULT_EXAM_TRACK_CONFIGS[track];
+  const labels = cfg.optionCount === 4 ? ['A', 'B', 'C', 'D'] : ['A', 'B', 'C', 'D', 'E'];
   const questions: Array<Record<string, unknown>> = [];
-
-  // 30 LGS questions (4 options A-D: Türkçe 10, Matematik 10, Fen Bilimleri 10)
-  const lgsSubjects = [
-    { name: 'Türkçe', count: 10 },
-    { name: 'Matematik', count: 10 },
-    { name: 'Fen Bilimleri', count: 10 },
-  ];
   let order = 1;
-  for (const subj of lgsSubjects) {
+  for (const subj of cfg.subjects) {
     for (let i = 0; i < subj.count; i += 1) {
       questions.push({
-        exam_track: 'LGS',
-        subject: subj.name,
-        topic: `${subj.name} Kazanım ${i + 1}`,
-        question_order: order,
-        question_text: `LGS ${subj.name} örnek soru #${order}`,
-        options: [
-          { option_label: 'A', option_text: 'A şıkkı' },
-          { option_label: 'B', option_text: 'B şıkkı' },
-          { option_label: 'C', option_text: 'C şıkkı' },
-          { option_label: 'D', option_text: 'D şıkkı' },
-        ],
-        correct_option: ['A', 'B', 'C', 'D'][order % 4],
-        explanation: 'Açıklama',
-      });
-      order += 1;
-    }
-  }
-
-  // 40 YKS_TYT questions (5 options A-E: Türkçe 15, Matematik 15, Fen Bilimleri 5, Sosyal Bilimler 5)
-  const yksSubjects = [
-    { name: 'Türkçe', count: 15 },
-    { name: 'Matematik', count: 15 },
-    { name: 'Fen Bilimleri', count: 5 },
-    { name: 'Sosyal Bilimler', count: 5 },
-  ];
-  order = 1;
-  for (const subj of yksSubjects) {
-    for (let i = 0; i < subj.count; i += 1) {
-      questions.push({
-        exam_track: 'YKS_TYT',
+        exam_track: track,
         subject: subj.name,
         topic: `${subj.name} Konu ${i + 1}`,
         question_order: order,
-        question_text: `YKS-TYT ${subj.name} örnek soru #${order}`,
-        options: [
-          { option_label: 'A', option_text: 'A şıkkı' },
-          { option_label: 'B', option_text: 'B şıkkı' },
-          { option_label: 'C', option_text: 'C şıkkı' },
-          { option_label: 'D', option_text: 'D şıkkı' },
-          { option_label: 'E', option_text: 'E şıkkı' },
-        ],
-        correct_option: ['A', 'B', 'C', 'D', 'E'][order % 5],
+        question_text: `${track} ${subj.name} örnek soru #${order}`,
+        options: labels.map((lbl) => ({ option_label: lbl, option_text: `${lbl} şıkkı` })),
+        correct_option: labels[order % labels.length],
         explanation: 'Açıklama',
       });
       order += 1;
     }
   }
+  return questions;
+}
 
-  // 40 KPSS questions (5 options A-E: Türkçe 15, Matematik 15, Genel Kültür 10)
-  const kpssSubjects = [
-    { name: 'Türkçe', count: 15 },
-    { name: 'Matematik', count: 15 },
-    { name: 'Genel Kültür', count: 10 },
-  ];
-  order = 1;
-  for (const subj of kpssSubjects) {
-    for (let i = 0; i < subj.count; i += 1) {
-      questions.push({
-        exam_track: 'KPSS',
-        subject: subj.name,
-        topic: `${subj.name} Konu ${i + 1}`,
-        question_order: order,
-        question_text: `KPSS ${subj.name} örnek soru #${order}`,
-        options: [
-          { option_label: 'A', option_text: 'A şıkkı' },
-          { option_label: 'B', option_text: 'B şıkkı' },
-          { option_label: 'C', option_text: 'C şıkkı' },
-          { option_label: 'D', option_text: 'D şıkkı' },
-          { option_label: 'E', option_text: 'E şıkkı' },
-        ],
-        correct_option: ['A', 'B', 'C', 'D', 'E'][order % 5],
-        explanation: 'Açıklama',
-      });
-      order += 1;
-    }
-  }
-
+function buildFull330QuestionBundle() {
   return {
-    bundle_name: 'mahfaza_bursluluk_2027_110_soru',
-    version_note: 'Test 110 soru paketi',
-    questions,
+    bundle_name: 'mahfaza_bursluluk_2027_meb_osym_330_soru',
+    version_note: 'Test MEB/ÖSYM 330 soru paketi (LGS 90 + YKS-TYT 120 + KPSS 120)',
+    questions: [
+      ...buildTrackQuestions('LGS'),
+      ...buildTrackQuestions('YKS_TYT'),
+      ...buildTrackQuestions('KPSS'),
+    ],
   };
 }
 
-test('LGS scoring enforces exact 3Y=1D net calculation and branch/topic analytics', () => {
-  const questions: ScoringQuestionInput[] = Array.from({ length: 30 }, (_, idx) => ({
+test('MEB/ÖSYM curriculum defaults enforce LGS 90/155, YKS-TYT 120/165, KPSS 120/130 specs', () => {
+  assert.equal(DEFAULT_EXAM_TRACK_CONFIGS.LGS.questionCount, 90);
+  assert.equal(DEFAULT_EXAM_TRACK_CONFIGS.LGS.durationMinutes, 155);
+  assert.equal(DEFAULT_EXAM_TRACK_CONFIGS.LGS.optionCount, 4);
+  assert.equal(DEFAULT_EXAM_TRACK_CONFIGS.LGS.wrongPenaltyDivisor, 3);
+  assert.equal(
+    DEFAULT_EXAM_TRACK_CONFIGS.LGS.subjects.reduce((s, x) => s + x.count, 0),
+    90
+  );
+
+  assert.equal(DEFAULT_EXAM_TRACK_CONFIGS.YKS_TYT.questionCount, 120);
+  assert.equal(DEFAULT_EXAM_TRACK_CONFIGS.YKS_TYT.durationMinutes, 165);
+  assert.equal(DEFAULT_EXAM_TRACK_CONFIGS.YKS_TYT.optionCount, 5);
+  assert.equal(DEFAULT_EXAM_TRACK_CONFIGS.YKS_TYT.wrongPenaltyDivisor, 4);
+  assert.equal(
+    DEFAULT_EXAM_TRACK_CONFIGS.YKS_TYT.subjects.reduce((s, x) => s + x.count, 0),
+    120
+  );
+
+  assert.equal(DEFAULT_EXAM_TRACK_CONFIGS.KPSS.questionCount, 120);
+  assert.equal(DEFAULT_EXAM_TRACK_CONFIGS.KPSS.durationMinutes, 130);
+  assert.equal(DEFAULT_EXAM_TRACK_CONFIGS.KPSS.optionCount, 5);
+  assert.equal(DEFAULT_EXAM_TRACK_CONFIGS.KPSS.wrongPenaltyDivisor, 4);
+  assert.equal(
+    DEFAULT_EXAM_TRACK_CONFIGS.KPSS.subjects.reduce((s, x) => s + x.count, 0),
+    120
+  );
+});
+
+test('LGS (90Q) scoring enforces exact 3Y=1D net calculation and MEB scholarship tiers (72/58/45)', () => {
+  const questions: ScoringQuestionInput[] = Array.from({ length: 90 }, (_, idx) => ({
     question_id: `lgs-q-${idx + 1}`,
     question_order: idx + 1,
-    subject: idx < 10 ? 'Türkçe' : idx < 20 ? 'Matematik' : 'Fen Bilimleri',
-    topic: idx < 10 ? 'Paragraf' : idx < 20 ? 'Üslü İfadeler' : 'DNA ve Genetik Kod',
+    subject:
+      idx < 20
+        ? 'Türkçe'
+        : idx < 30
+        ? 'T.C. İnkılap Tarihi ve Atatürkçülük'
+        : idx < 40
+        ? 'Din Kültürü ve Ahlak Bilgisi'
+        : idx < 50
+        ? 'İngilizce'
+        : idx < 70
+        ? 'Matematik'
+        : 'Fen Bilimleri',
+    topic: idx < 20 ? 'Paragraf' : idx < 70 ? 'Üslü İfadeler' : 'DNA ve Genetik Kod',
     correct_option: 'A',
     explanation: 'Doğru cevap A.',
   }));
 
   const answers: Record<string, string | null> = {};
-  // 21 correct, 6 wrong, 3 blank -> Net = 21 - (6 / 3) = 19.00
-  for (let i = 0; i < 21; i += 1) answers[`lgs-q-${i + 1}`] = 'A';
-  for (let i = 21; i < 27; i += 1) answers[`lgs-q-${i + 1}`] = 'B';
-  for (let i = 27; i < 30; i += 1) answers[`lgs-q-${i + 1}`] = null;
+  // 64 correct, 12 wrong, 14 blank -> Net = 64 - (12 / 3) = 60.00 -> %30 Başarı Bursu Adayı (58+)
+  for (let i = 0; i < 64; i += 1) answers[`lgs-q-${i + 1}`] = 'A';
+  for (let i = 64; i < 76; i += 1) answers[`lgs-q-${i + 1}`] = 'B';
+  for (let i = 76; i < 90; i += 1) answers[`lgs-q-${i + 1}`] = null;
 
   const res = scoreExamAnswers({
     examTrack: 'LGS',
@@ -155,40 +133,47 @@ test('LGS scoring enforces exact 3Y=1D net calculation and branch/topic analytic
     answersByQuestionId: answers,
   });
 
-  assert.equal(res.correct_count, 21);
-  assert.equal(res.incorrect_count, 6);
-  assert.equal(res.blank_count, 3);
-  assert.equal(res.total_net, 19);
+  assert.equal(res.correct_count, 64);
+  assert.equal(res.incorrect_count, 12);
+  assert.equal(res.blank_count, 14);
+  assert.equal(res.total_net, 60);
   assert.equal(res.scholarship_candidate_tier, '%30 Başarı Bursu Adayı');
-  assert.equal(res.branch_results.length, 3);
+  assert.equal(res.branch_results.length, 6);
   const fenBranch = res.branch_results.find((b) => b.subject === 'Fen Bilimleri');
   assert.ok(fenBranch);
-  assert.equal(fenBranch.correct_count, 1);
+  assert.equal(fenBranch.correct_count, 0);
   assert.equal(fenBranch.incorrect_count, 6);
-  assert.equal(fenBranch.blank_count, 3);
-  assert.equal(fenBranch.net, -1);
+  assert.equal(fenBranch.blank_count, 14);
+  assert.equal(fenBranch.net, -2);
 });
 
-test('YKS-TYT and KPSS scoring enforce exact 4Y=1D net calculation', () => {
-  const questions: ScoringQuestionInput[] = Array.from({ length: 40 }, (_, idx) => ({
+test('YKS-TYT (120Q) and KPSS (120Q) scoring enforce exact 4Y=1D net calculation and ÖSYM tiers (90/72/54)', () => {
+  const questions: ScoringQuestionInput[] = Array.from({ length: 120 }, (_, idx) => ({
     question_id: `tyt-q-${idx + 1}`,
     question_order: idx + 1,
-    subject: idx < 15 ? 'Türkçe' : idx < 30 ? 'Matematik' : idx < 35 ? 'Fen Bilimleri' : 'Sosyal Bilimler',
+    subject:
+      idx < 40
+        ? 'Türkçe'
+        : idx < 60
+        ? 'Sosyal Bilimler'
+        : idx < 100
+        ? 'Temel Matematik'
+        : 'Fen Bilimleri',
     topic: 'Genel',
     correct_option: 'C',
   }));
 
   const answers: Record<string, string | null> = {};
-  // 34 correct, 4 wrong, 2 blank -> Net = 34 - (4 / 4) = 33.00
-  for (let i = 0; i < 34; i += 1) answers[`tyt-q-${i + 1}`] = 'C';
-  for (let i = 34; i < 38; i += 1) answers[`tyt-q-${i + 1}`] = 'E';
+  // 96 correct, 12 wrong, 12 blank -> Net = 96 - (12 / 4) = 93.00 -> %50 Başarı Bursu Adayı (90+)
+  for (let i = 0; i < 96; i += 1) answers[`tyt-q-${i + 1}`] = 'C';
+  for (let i = 96; i < 108; i += 1) answers[`tyt-q-${i + 1}`] = 'E';
 
   const tytRes = scoreExamAnswers({
     examTrack: 'YKS_TYT',
     questions,
     answersByQuestionId: answers,
   });
-  assert.equal(tytRes.total_net, 33);
+  assert.equal(tytRes.total_net, 93);
   assert.equal(tytRes.scholarship_candidate_tier, '%50 Başarı Bursu Adayı');
 
   const kpssRes = scoreExamAnswers({
@@ -196,26 +181,54 @@ test('YKS-TYT and KPSS scoring enforce exact 4Y=1D net calculation', () => {
     questions,
     answersByQuestionId: answers,
   });
-  assert.equal(kpssRes.total_net, 33);
-  assert.equal(DEFAULT_EXAM_TRACK_CONFIGS.LGS.optionCount, 4);
-  assert.equal(DEFAULT_EXAM_TRACK_CONFIGS.YKS_TYT.optionCount, 5);
-  assert.equal(DEFAULT_EXAM_TRACK_CONFIGS.KPSS.optionCount, 5);
+  assert.equal(kpssRes.total_net, 93);
+  assert.equal(kpssRes.scholarship_candidate_tier, '%50 Başarı Bursu Adayı');
 });
 
-test('Strict 110-question JSON bulk importer accepts valid bundle and rejects malformed inputs', () => {
-  const validBundle = buildFull110QuestionBundle();
+test('Flexible JSON bulk importer accepts single-track (90/120), full 330Q bundle, and string-array options while rejecting malformed inputs', () => {
+  // 1. Full 330-question bundle (LGS 90 + YKS_TYT 120 + KPSS 120)
+  const validBundle = buildFull330QuestionBundle();
   const validReport = validateExamJsonImport(JSON.stringify(validBundle), {
-    requireFull110Bundle: true,
+    requireFull330Bundle: true,
   });
   assert.equal(validReport.valid, true);
-  assert.equal(validReport.totalQuestions, 110);
-  assert.equal(validReport.countsByTrack.LGS, 30);
-  assert.equal(validReport.countsByTrack.YKS_TYT, 40);
-  assert.equal(validReport.countsByTrack.KPSS, 40);
+  assert.equal(validReport.totalQuestions, 330);
+  assert.equal(validReport.countsByTrack.LGS, 90);
+  assert.equal(validReport.countsByTrack.YKS_TYT, 120);
+  assert.equal(validReport.countsByTrack.KPSS, 120);
   assert.equal(validReport.errors.length, 0);
 
-  // Reject wrong option count (5 options on LGS) + unsafe path + duplicate order
-  const broken = buildFull110QuestionBundle();
+  // 2. Single-track package (90 LGS only) passes by default with zero errors
+  const lgsOnlyReport = validateExamJsonImport(
+    JSON.stringify({ questions: buildTrackQuestions('LGS') })
+  );
+  assert.equal(lgsOnlyReport.valid, true);
+  assert.equal(lgsOnlyReport.countsByTrack.LGS, 90);
+  assert.equal(lgsOnlyReport.countsByTrack.YKS_TYT, 0);
+  assert.equal(lgsOnlyReport.errors.length, 0);
+
+  // 3. Plain string-array options (["A) ...", "B) ...", ...]) normalize cleanly
+  const stringOptsPayload = [
+    {
+      exam_track: 'LGS',
+      subject: 'Türkçe',
+      question_order: 1,
+      question_text: 'Metnin ana düşüncesi nedir?',
+      options: ['A) Çalışmak', 'B) Planlı olmak', 'C) Dinlenmek', 'D) Gezmek'],
+      correct_option: 'B',
+    },
+  ];
+  const stringOptsReport = validateExamJsonImport(JSON.stringify(stringOptsPayload));
+  assert.equal(stringOptsReport.valid, true);
+  assert.deepEqual(stringOptsReport.normalizedQuestions[0].options, [
+    { option_label: 'A', option_text: 'Çalışmak', option_asset_path: null },
+    { option_label: 'B', option_text: 'Planlı olmak', option_asset_path: null },
+    { option_label: 'C', option_text: 'Dinlenmek', option_asset_path: null },
+    { option_label: 'D', option_text: 'Gezmek', option_asset_path: null },
+  ]);
+
+  // 4. Reject wrong option count (5 options on LGS) + unsafe path + duplicate order
+  const broken = buildFull330QuestionBundle();
   (broken.questions[0] as Record<string, unknown>).options = [
     { option_label: 'A', option_text: 'A' },
     { option_label: 'B', option_text: 'B' },
@@ -229,7 +242,7 @@ test('Strict 110-question JSON bulk importer accepts valid bundle and rejects ma
   };
 
   const brokenReport = validateExamJsonImport(JSON.stringify(broken), {
-    requireFull110Bundle: true,
+    requireFull330Bundle: true,
   });
   assert.equal(brokenReport.valid, false);
   assert.ok(brokenReport.errors.some((e) => e.includes('4 şık beklenirken 5 şık')));
@@ -290,12 +303,15 @@ test('SQL migration guarantees non-destructive idempotency, atomic capacity lock
   assert.match(MIGRATION_SQL, /IF length\(v_parent_phone_clean\) < 10 THEN/);
   assert.match(MIGRATION_SQL, /'parent_phone',\s*v_reg\.parent_phone/);
 
-  // Structured session_locked response & starter seed allow_early_test_mode defaults to false
+  // Structured session_locked response, starter seed allow_early_test_mode=false & MEB/ÖSYM durations (155/165/130)
   assert.match(MIGRATION_SQL, /'session_locked',\s*true/);
   assert.match(
     MIGRATION_SQL,
     /INSERT INTO public\.scholarship_exams[\s\S]*?'PUBLISHED',\s*false,\s*'MIXED'/
   );
+  assert.match(MIGRATION_SQL, /"questionCount":90,"durationMinutes":155/);
+  assert.match(MIGRATION_SQL, /"questionCount":120,"durationMinutes":165/);
+  assert.match(MIGRATION_SQL, /"questionCount":120,"durationMinutes":130/);
 });
 
 test('Mandatory parent phone (Anne/Baba) validation rejects missing/short numbers and normalizes valid phones', () => {
@@ -581,11 +597,15 @@ test('Full-booklet dynamic track sync (90 LGS / 120 TYT) vs Curated 30/40 subset
   assert.equal(tytCurated40.updatedTrackConfig.questionCount, 40);
   assert.equal(tytCurated40.finalQuestions[39].question_order, 40);
 
-  // 3. Branded Mahfaza A4 Student Booklet omits secret answer key while Admin Answer Key includes it
+  // 3. Branded Mahfaza A4 Student Booklet omits secret answer key AND never renders "undefined Yanlış"
+  const partialDbTrackConfig = {
+    ...lgsCurated30.updatedTrackConfig,
+    wrongPenaltyDivisor: undefined as unknown as 3,
+  };
   const studentPdfDoc = buildStudentExamBookletDocDefinition({
     examTitle: 'Mahfaza LGS Genel Deneme',
     examTrack: 'LGS',
-    trackConfig: lgsCurated30.updatedTrackConfig,
+    trackConfig: partialDbTrackConfig,
     questions: lgsCurated30.finalQuestions.slice(0, 4).map((q) => ({
       question_order: q.question_order,
       subject: q.subject,
@@ -598,6 +618,8 @@ test('Full-booklet dynamic track sync (90 LGS / 120 TYT) vs Curated 30/40 subset
   });
   const studentDocJson = JSON.stringify(studentPdfDoc);
   assert.ok(studentDocJson.includes('MAHFAZA'));
+  assert.ok(studentDocJson.includes('3 Yanlış = 1 Doğru'));
+  assert.equal(studentDocJson.includes('undefined Yanlış'), false);
   assert.equal(studentDocJson.includes('GIZLI_COZUM_METNI_999'), false);
 
   const adminKeyPdfDoc = buildAdminAnswerKeyBookletDocDefinition({
@@ -692,6 +714,53 @@ test('Map & WeakMap getOrInsert / getOrInsertComputed polyfill works cleanly on 
   assert.equal(wm.getOrInsert(keyObj1, 'second'), 'first');
   assert.equal(wm.getOrInsertComputed(keyObj2, () => 'computed'), 'computed');
   assert.equal(wm.getOrInsertComputed(keyObj2, () => 'other'), 'computed');
+});
+
+test('Bulk deletion resequencing computes collision-free 1..K ascending updates and UI/service preserve track isolation & overwrite default', async () => {
+  const { computeResequencedQuestionOrders } = await import(
+    '../src/services/denemeSinaviService'
+  );
+
+  // Deleting questions #1, #3, #5 from 1..7 leaves [2, 4, 6, 7] -> must compact to [1, 2, 3, 4]
+  const updates = computeResequencedQuestionOrders([
+    { id: 'q-7', question_order: 7 },
+    { id: 'q-2', question_order: 2 },
+    { id: 'q-6', question_order: 6 },
+    { id: 'q-4', question_order: 4 },
+  ]);
+  assert.deepEqual(updates, [
+    { id: 'q-2', fromOrder: 2, toOrder: 1 },
+    { id: 'q-4', fromOrder: 4, toOrder: 2 },
+    { id: 'q-6', fromOrder: 6, toOrder: 3 },
+    { id: 'q-7', fromOrder: 7, toOrder: 4 },
+  ]);
+
+  // Already contiguous 1..3 produces zero unnecessary DB writes
+  const noOp = computeResequencedQuestionOrders([
+    { id: 'a', question_order: 1 },
+    { id: 'b', question_order: 2 },
+    { id: 'c', question_order: 3 },
+  ]);
+  assert.deepEqual(noOp, []);
+
+  // Verify bulk delete, clear-track isolation, PUBLISHED warning & default overwrite checkbox wiring
+  const adminTabSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/admin/AdminDenemeSinaviTab.tsx'),
+    'utf8'
+  );
+  assert.ok(adminTabSrc.includes('Alanı Temizle (Tümünü Sil)'));
+  assert.ok(adminTabSrc.includes('Seçilenleri Sil ('));
+  assert.ok(adminTabSrc.includes('Tümünü Seç'));
+  assert.ok(adminTabSrc.includes('deleteAdminQuestionsBulk'));
+  assert.ok(adminTabSrc.includes('Yayındaki Sürüm (PUBLISHED)'));
+
+  const importerSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/admin/SmartBookletImporterPanel.tsx'),
+    'utf8'
+  );
+  assert.ok(importerSrc.includes('useState(true)'));
+  assert.ok(importerSrc.includes('Yüklemeden önce bu alandaki mevcut soruları temizle'));
+  assert.ok(importerSrc.includes('overwriteExistingTrack'));
 });
 
 

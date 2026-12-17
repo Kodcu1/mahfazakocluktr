@@ -515,22 +515,23 @@ export async function processMultiFileExamImportBatch(params: {
       phaseLabel: isAnswerKey ? 'Cevap anahtarı okunuyor...' : 'Dosya hazırlanıyor...',
     });
 
-    // 1. JSON File
+    // 1. JSON File (supports single-track LGS/TYT/KPSS and full 330-question multi-track bundles)
     if (item.kind === 'JSON') {
       const text = await item.file.text();
-      const report = validateExamJsonImport(text, { requireFull110Bundle: false });
+      const report = validateExamJsonImport(text, { requireFull330Bundle: false });
       if (!report.valid) {
         warnings.push(`${item.fileName}: ${report.errors[0] || 'JSON doğrulama hatası.'}`);
         continue;
       }
       for (const q of report.normalizedQuestions) {
+        const questionTrack = q.exam_track || params.examTrack;
         collectedQuestions.push({
           id: `imp_json_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
           sourceFileName: item.fileName,
           sourceFileId: item.id,
           pageNumber: 1,
-          exam_track: params.examTrack,
-          subject: normalizeTurkishSubjectName(q.subject, params.examTrack),
+          exam_track: questionTrack,
+          subject: normalizeTurkishSubjectName(q.subject, questionTrack),
           original_question_order: q.question_order,
           question_order: q.question_order,
           topic: q.topic || q.subject,
@@ -858,6 +859,7 @@ export async function publishSmartImportedBooklet(params: {
   curatedTargetCount?: number;
   versionNote: string;
   publishImmediately: boolean;
+  overwriteExistingTrack?: boolean;
   onStatus?: (msg: string) => void;
 }): Promise<{
   ok: boolean;
@@ -867,19 +869,39 @@ export async function publishSmartImportedBooklet(params: {
   updatedTrackConfig?: ExamTrackConfig;
   error?: string;
 }> {
-  const { finalQuestions, updatedTrackConfig } = applyImportCountModeAndBuildTrackConfig({
-    questions: params.drafts,
-    examTrack: params.examTrack,
-    mode: params.importMode,
-    curatedTargetCount: params.curatedTargetCount,
-    existingTrackConfig: params.existingExamTracks?.[params.examTrack],
-  });
+  // Detect whether this batch contains multiple tracks (e.g. a 330-question multi-track JSON bundle)
+  const distinctTracks = Array.from(
+    new Set(params.drafts.map((d) => d.exam_track).filter(Boolean))
+  ) as DenemeExamTrack[];
+  const tracksToProcess: DenemeExamTrack[] =
+    distinctTracks.length > 0 ? distinctTracks : [params.examTrack];
 
-  if (finalQuestions.length === 0) {
+  const allFinalQuestions: ExtractedQuestionDraft[] = [];
+  const updatedConfigsByTrack: Partial<Record<DenemeExamTrack, ExamTrackConfig>> = {};
+
+  for (const tr of tracksToProcess) {
+    const trackDrafts =
+      tracksToProcess.length === 1
+        ? params.drafts
+        : params.drafts.filter((d) => d.exam_track === tr);
+    if (trackDrafts.length === 0) continue;
+
+    const built = applyImportCountModeAndBuildTrackConfig({
+      questions: trackDrafts,
+      examTrack: tr,
+      mode: tracksToProcess.length > 1 ? 'FULL_BOOKLET' : params.importMode,
+      curatedTargetCount: params.curatedTargetCount,
+      existingTrackConfig: params.existingExamTracks?.[tr],
+    });
+    allFinalQuestions.push(...built.finalQuestions);
+    updatedConfigsByTrack[tr] = built.updatedTrackConfig;
+  }
+
+  if (allFinalQuestions.length === 0) {
     return { ok: false, error: 'Aktarılacak seçili soru bulunamadı.' };
   }
 
-  const missingAnswers = finalQuestions.filter((q) => !q.correct_option);
+  const missingAnswers = allFinalQuestions.filter((q) => !q.correct_option);
   if (missingAnswers.length > 0) {
     return {
       ok: false,
@@ -890,14 +912,14 @@ export async function publishSmartImportedBooklet(params: {
   // 1. Upload cropped diagram PNGs to private `exam-assets` bucket
   const hydratedDrafts: ExtractedQuestionDraft[] = [];
   let uploadedCount = 0;
-  for (let i = 0; i < finalQuestions.length; i += 1) {
-    const q = finalQuestions[i];
+  for (let i = 0; i < allFinalQuestions.length; i += 1) {
+    const q = allFinalQuestions[i];
     let storagePath = q.asset_storage_path || null;
     if (!storagePath && q.cropped_image_data_url) {
       params.onStatus?.(`Görseller yükleniyor (${uploadedCount + 1}) — Soru #${q.question_order}...`);
       const pngFile = dataUrlToPngFile(
         q.cropped_image_data_url,
-        `booklet_${params.examTrack.toLowerCase()}_q${q.question_order}.png`
+        `booklet_${q.exam_track.toLowerCase()}_q${q.question_order}.png`
       );
       const up = await uploadExamAssetFile(pngFile, 'questions');
       if (!up.ok || !up.storagePath) {
@@ -915,34 +937,50 @@ export async function publishSmartImportedBooklet(params: {
     });
   }
 
-  // 2. Build final atomic JSON payload
-  const { jsonImportQuestions } = applyImportCountModeAndBuildTrackConfig({
-    questions: hydratedDrafts,
-    examTrack: params.examTrack,
-    mode: 'FULL_BOOKLET',
-    existingTrackConfig: updatedTrackConfig,
-  });
+  // 2. Build final atomic JSON payload per track (preserving each track's clean 1..N ordering)
+  const jsonImportQuestions: Array<
+    ReturnType<typeof applyImportCountModeAndBuildTrackConfig>['jsonImportQuestions'][number]
+  > = [];
+  for (const tr of tracksToProcess) {
+    const trDrafts = hydratedDrafts.filter((q) => q.exam_track === tr);
+    if (trDrafts.length === 0) continue;
+    const rebuilt = applyImportCountModeAndBuildTrackConfig({
+      questions: trDrafts,
+      examTrack: tr,
+      mode: 'FULL_BOOKLET',
+      existingTrackConfig: updatedConfigsByTrack[tr],
+    });
+    jsonImportQuestions.push(...rebuilt.jsonImportQuestions);
+    updatedConfigsByTrack[tr] = rebuilt.updatedTrackConfig;
+  }
 
-  params.onStatus?.(`${jsonImportQuestions.length} soru ve gizli cevap anahtarı yeni sürüme aktarılıyor...`);
+  const trackSummaryLabel =
+    tracksToProcess.length > 1 ? tracksToProcess.join(' + ') : tracksToProcess[0];
+
+  params.onStatus?.(
+    `${jsonImportQuestions.length} soru ve gizli cevap anahtarı yeni sürüme aktarılıyor...`
+  );
   const importRes = await importExamQuestionsBulkAtomic({
     examId: params.examId,
     questions: jsonImportQuestions,
     versionNote:
       params.versionNote.trim() ||
-      `Akıllı Kitapçık (${params.examTrack} · ${jsonImportQuestions.length} soru)`,
+      `Akıllı Kitapçık (${trackSummaryLabel} · ${jsonImportQuestions.length} soru)`,
     publishImmediately: params.publishImmediately,
+    preserveOtherTracks: true,
+    overwriteExistingTrack: params.overwriteExistingTrack !== false,
   });
 
   if (!importRes.ok) {
     return importRes;
   }
 
-  // 3. Dynamically sync scholarship_exams.exam_tracks[examTrack] (questionCount, durationMinutes, subjects)
+  // 3. Dynamically sync scholarship_exams.exam_tracks for every imported track
   params.onStatus?.('Sınav soru sayısı, süre ve ders dağılımı güncelleniyor...');
   const nextTracks: Record<DenemeExamTrack, ExamTrackConfig> = {
     ...DEFAULT_EXAM_TRACK_CONFIGS,
     ...(params.existingExamTracks || {}),
-    [params.examTrack]: updatedTrackConfig,
+    ...updatedConfigsByTrack,
   };
 
   const { error: trackErr } = await supabase
@@ -950,13 +988,18 @@ export async function publishSmartImportedBooklet(params: {
     .update({ exam_tracks: nextTracks })
     .eq('id', params.examId);
 
+  const primaryTrackConfig =
+    updatedConfigsByTrack[params.examTrack] ||
+    updatedConfigsByTrack[tracksToProcess[0]] ||
+    DEFAULT_EXAM_TRACK_CONFIGS[params.examTrack];
+
   if (trackErr) {
     return {
       ok: true,
       versionId: importRes.versionId,
       versionNumber: importRes.versionNumber,
       importedCount: importRes.importedCount,
-      updatedTrackConfig,
+      updatedTrackConfig: primaryTrackConfig,
       error: `Sorular aktarıldı ancak sınav ders dağılımı güncellenemedi: ${trackErr.message}`,
     };
   }
@@ -966,6 +1009,6 @@ export async function publishSmartImportedBooklet(params: {
     versionId: importRes.versionId,
     versionNumber: importRes.versionNumber,
     importedCount: importRes.importedCount,
-    updatedTrackConfig,
+    updatedTrackConfig: primaryTrackConfig,
   };
 }

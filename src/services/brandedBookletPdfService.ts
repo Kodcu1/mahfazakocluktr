@@ -118,7 +118,10 @@ function buildQuestionCardBlock(
     });
   }
 
-  for (const opt of q.options) {
+  const sortedOptions = [...(q.options || [])].sort((a, b) =>
+    String(a.option_label || '').localeCompare(String(b.option_label || ''))
+  );
+  for (const opt of sortedOptions) {
     stack.push({
       text: [
         { text: `${opt.option_label}) `, bold: true, fontSize: 8.6, color: '#0F172A' },
@@ -144,7 +147,16 @@ function buildQuestionCardBlock(
 export function buildStudentExamBookletDocDefinition(
   params: BrandedBookletPdfParams
 ): TDocumentDefinitions {
-  const cfg = params.trackConfig || DEFAULT_EXAM_TRACK_CONFIGS[params.examTrack];
+  const defaultCfg = DEFAULT_EXAM_TRACK_CONFIGS[params.examTrack];
+  const cfg: ExamTrackConfig = {
+    ...defaultCfg,
+    ...(params.trackConfig || {}),
+    questionCount: params.trackConfig?.questionCount ?? defaultCfg.questionCount,
+    durationMinutes: params.trackConfig?.durationMinutes ?? defaultCfg.durationMinutes,
+    optionCount: params.trackConfig?.optionCount ?? defaultCfg.optionCount,
+    wrongPenaltyDivisor:
+      params.trackConfig?.wrongPenaltyDivisor ?? defaultCfg.wrongPenaltyDivisor,
+  };
   const trackLabel = formatExamTrackLabel(params.examTrack);
   const groups = groupQuestionsBySubject(params.questions);
   const totalQuestions = params.questions.length || cfg.questionCount;

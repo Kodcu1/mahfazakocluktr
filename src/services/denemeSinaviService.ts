@@ -1261,34 +1261,361 @@ export async function saveSingleAdminQuestion(
   }
 }
 
-export async function deleteAdminQuestion(questionId: string): Promise<{ ok: boolean; error?: string }> {
-  const { error } = await supabase.from('scholarship_exam_questions').delete().eq('id', questionId);
-  if (error) return { ok: false, error: error.message };
-  return { ok: true };
+function chunkArray<T>(items: T[], size = 100): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
+/**
+ * Computes minimal sequential 1..N question_order updates for remaining rows
+ * sorted ascending by question_order (guaranteed collision-free under UNIQUE(version, track, order)).
+ */
+export function computeResequencedQuestionOrders(
+  rows: Array<{ id: string; question_order: number }>
+): Array<{ id: string; fromOrder: number; toOrder: number }> {
+  const sorted = [...rows].sort((a, b) => a.question_order - b.question_order);
+  const updates: Array<{ id: string; fromOrder: number; toOrder: number }> = [];
+  sorted.forEach((row, idx) => {
+    const targetOrder = idx + 1;
+    if (row.question_order !== targetOrder) {
+      updates.push({ id: row.id, fromOrder: row.question_order, toOrder: targetOrder });
+    }
+  });
+  return updates;
+}
+
+export async function resequenceAdminTrackQuestions(
+  versionId: string,
+  examTrack: DenemeExamTrack
+): Promise<{ ok: boolean; remainingCount?: number; error?: string }> {
+  try {
+    const { data: remaining, error: fetchErr } = await supabase
+      .from('scholarship_exam_questions')
+      .select('id, question_order')
+      .eq('question_version_id', versionId)
+      .eq('exam_track', examTrack)
+      .order('question_order', { ascending: true });
+
+    if (fetchErr) return { ok: false, error: fetchErr.message };
+    const rows = (remaining || []).map((r) => ({
+      id: String(r.id),
+      question_order: Number(r.question_order),
+    }));
+
+    const updates = computeResequencedQuestionOrders(rows);
+    for (const upd of updates) {
+      const { error: updErr } = await supabase
+        .from('scholarship_exam_questions')
+        .update({ question_order: upd.toOrder })
+        .eq('id', upd.id);
+      if (updErr) return { ok: false, error: updErr.message };
+    }
+
+    return { ok: true, remainingCount: rows.length };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Soru sıralaması güncellenemedi.',
+    };
+  }
+}
+
+export async function deleteAdminQuestion(
+  questionId: string,
+  resequenceContext?: { versionId: string; examTrack: DenemeExamTrack }
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    await supabase.from('scholarship_exam_attempt_answers').delete().eq('question_id', questionId);
+    await supabase.from('scholarship_exam_answer_keys').delete().eq('question_id', questionId);
+    await supabase.from('scholarship_exam_question_options').delete().eq('question_id', questionId);
+    const { error } = await supabase.from('scholarship_exam_questions').delete().eq('id', questionId);
+    if (error) return { ok: false, error: error.message };
+
+    if (resequenceContext) {
+      const reseq = await resequenceAdminTrackQuestions(
+        resequenceContext.versionId,
+        resequenceContext.examTrack
+      );
+      if (!reseq.ok) return { ok: false, error: reseq.error };
+    }
+
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Soru silinemedi.' };
+  }
+}
+
+export async function deleteAdminQuestionsBulk(params: {
+  questionIds: string[];
+  versionId: string;
+  examTrack: DenemeExamTrack;
+}): Promise<{ ok: boolean; deletedCount?: number; remainingCount?: number; error?: string }> {
+  try {
+    const uniqueIds = Array.from(new Set(params.questionIds.filter(Boolean)));
+    if (uniqueIds.length === 0) return { ok: true, deletedCount: 0 };
+
+    // 1. Clean up child records first (attempt answers, answer keys, options) safely in batches
+    for (const batch of chunkArray(uniqueIds, 100)) {
+      await supabase.from('scholarship_exam_attempt_answers').delete().in('question_id', batch);
+      await supabase.from('scholarship_exam_answer_keys').delete().in('question_id', batch);
+      await supabase.from('scholarship_exam_question_options').delete().in('question_id', batch);
+    }
+
+    // 2. Bulk delete selected questions scoped strictly to active version & exam track
+    for (const batch of chunkArray(uniqueIds, 100)) {
+      const { error: delErr } = await supabase
+        .from('scholarship_exam_questions')
+        .delete()
+        .eq('question_version_id', params.versionId)
+        .eq('exam_track', params.examTrack)
+        .in('id', batch);
+      if (delErr) return { ok: false, error: delErr.message };
+    }
+
+    // 3. Automatically re-sequence remaining questions 1..K
+    const reseq = await resequenceAdminTrackQuestions(params.versionId, params.examTrack);
+    if (!reseq.ok) return { ok: false, error: reseq.error };
+
+    return {
+      ok: true,
+      deletedCount: uniqueIds.length,
+      remainingCount: reseq.remainingCount ?? 0,
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Seçili sorular silinemedi.' };
+  }
+}
+
+export async function clearAdminTrackQuestions(
+  versionId: string,
+  examTrack: DenemeExamTrack
+): Promise<{ ok: boolean; deletedCount?: number; error?: string }> {
+  try {
+    const { data: qRows, error: fetchErr } = await supabase
+      .from('scholarship_exam_questions')
+      .select('id')
+      .eq('question_version_id', versionId)
+      .eq('exam_track', examTrack);
+
+    if (fetchErr) return { ok: false, error: fetchErr.message };
+    const ids = (qRows || []).map((r) => String(r.id));
+    if (ids.length === 0) return { ok: true, deletedCount: 0 };
+
+    for (const batch of chunkArray(ids, 100)) {
+      await supabase.from('scholarship_exam_attempt_answers').delete().in('question_id', batch);
+      await supabase.from('scholarship_exam_answer_keys').delete().in('question_id', batch);
+      await supabase.from('scholarship_exam_question_options').delete().in('question_id', batch);
+    }
+
+    const { error: delErr } = await supabase
+      .from('scholarship_exam_questions')
+      .delete()
+      .eq('question_version_id', versionId)
+      .eq('exam_track', examTrack);
+
+    if (delErr) return { ok: false, error: delErr.message };
+    return { ok: true, deletedCount: ids.length };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Alan soruları temizlenemedi.' };
+  }
+}
+
+export async function deleteAdminExam(examId: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    // 1. OMR sheets, recognized answers, review events, scan batches
+    const { data: sheetRows } = await supabase
+      .from('omr_scanned_sheets')
+      .select('id')
+      .eq('exam_id', examId);
+    const sheetIds = (sheetRows || []).map((s) => String(s.id));
+    for (const batch of chunkArray(sheetIds, 100)) {
+      await supabase.from('omr_review_events').delete().in('sheet_id', batch);
+      await supabase.from('omr_recognized_answers').delete().in('sheet_id', batch);
+    }
+    await supabase.from('omr_scanned_sheets').delete().eq('exam_id', examId);
+    await supabase.from('omr_scan_batches').delete().eq('exam_id', examId);
+
+    // 2. Results, attempt answers, attempts, registrations, sessions
+    await supabase.from('scholarship_exam_results').delete().eq('exam_id', examId);
+
+    const { data: attemptRows } = await supabase
+      .from('scholarship_exam_attempts')
+      .select('id')
+      .eq('exam_id', examId);
+    const attemptIds = (attemptRows || []).map((a) => String(a.id));
+    for (const batch of chunkArray(attemptIds, 100)) {
+      await supabase.from('scholarship_exam_attempt_answers').delete().in('attempt_id', batch);
+    }
+    await supabase.from('scholarship_exam_attempts').delete().eq('exam_id', examId);
+    await supabase.from('scholarship_exam_registrations').delete().eq('exam_id', examId);
+    await supabase.from('scholarship_exam_sessions').delete().eq('exam_id', examId);
+
+    // 3. Answer keys, options, questions, versions, audit logs
+    const { data: qRows } = await supabase
+      .from('scholarship_exam_questions')
+      .select('id')
+      .eq('exam_id', examId);
+    const questionIds = (qRows || []).map((q) => String(q.id));
+    for (const batch of chunkArray(questionIds, 100)) {
+      await supabase.from('scholarship_exam_answer_keys').delete().in('question_id', batch);
+      await supabase.from('scholarship_exam_question_options').delete().in('question_id', batch);
+    }
+    await supabase.from('scholarship_exam_questions').delete().eq('exam_id', examId);
+    await supabase.from('scholarship_exam_question_versions').delete().eq('exam_id', examId);
+    await supabase.from('scholarship_exam_audit_logs').delete().eq('exam_id', examId);
+
+    // 4. Finally delete the exam itself
+    const { error: examDelErr } = await supabase
+      .from('scholarship_exams')
+      .delete()
+      .eq('id', examId);
+    if (examDelErr) return { ok: false, error: examDelErr.message };
+
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Deneme sınavı silinemedi.' };
+  }
 }
 
 /**
  * Creates a brand-new question version and inserts all validated questions,
  * options, and private answer keys atomically per version (zero mutation of prior published versions).
+ * - Preserves existing questions from OTHER tracks (e.g. uploading LGS preserves YKS_TYT & KPSS).
+ * - When `overwriteExistingTrack` is true (default), cleanly replaces existing questions in the imported track(s).
+ * - When `overwriteExistingTrack` is false, keeps prior questions in the imported track(s) and appends new ones with continuous numbering.
  */
 export async function importExamQuestionsBulkAtomic(params: {
   examId: string;
   questions: ExamJsonQuestionInput[];
   versionNote: string;
   publishImmediately: boolean;
+  preserveOtherTracks?: boolean;
+  overwriteExistingTrack?: boolean;
 }): Promise<{ ok: boolean; versionId?: string; versionNumber?: number; importedCount?: number; error?: string }> {
   try {
     const { data: existingVersions } = await supabase
       .from('scholarship_exam_question_versions')
-      .select('version_number')
+      .select('id, version_number, version_status')
       .eq('exam_id', params.examId)
-      .order('version_number', { ascending: false })
-      .limit(1);
+      .order('version_number', { ascending: false });
 
     const nextVersionNumber =
       existingVersions && existingVersions.length > 0
         ? Number(existingVersions[0].version_number) + 1
         : 1;
+
+    const preserveOtherTracks = params.preserveOtherTracks !== false;
+    const overwriteExistingTrack = params.overwriteExistingTrack !== false;
+    const incomingTracks = new Set<DenemeExamTrack>(params.questions.map((q) => q.exam_track));
+    const preservedOtherTrackQuestions: ExamJsonQuestionInput[] = [];
+    const existingSameTrackQuestions: ExamJsonQuestionInput[] = [];
+
+    const needsPreviousVersionRead =
+      existingVersions &&
+      existingVersions.length > 0 &&
+      ((preserveOtherTracks && incomingTracks.size < 3) || !overwriteExistingTrack);
+
+    if (needsPreviousVersionRead && existingVersions && existingVersions.length > 0) {
+      const sourceVersion =
+        existingVersions.find((v) => v.version_status === 'PUBLISHED') || existingVersions[0];
+
+      const { data: prevQRows } = await supabase
+        .from('scholarship_exam_questions')
+        .select('*')
+        .eq('question_version_id', sourceVersion.id)
+        .order('question_order', { ascending: true });
+
+      const toCopy = (prevQRows || []).filter((r) => {
+        const tr = String(r.exam_track) as DenemeExamTrack;
+        if (!incomingTracks.has(tr)) return preserveOtherTracks;
+        return !overwriteExistingTrack;
+      });
+
+      if (toCopy.length > 0) {
+        const copyIds = toCopy.map((r) => String(r.id));
+        const optRowsAll: Array<Record<string, unknown>> = [];
+        const keyRowsAll: Array<Record<string, unknown>> = [];
+
+        for (const batch of chunkArray(copyIds, 100)) {
+          const [oRes, kRes] = await Promise.all([
+            supabase
+              .from('scholarship_exam_question_options')
+              .select('*')
+              .in('question_id', batch)
+              .order('display_order', { ascending: true }),
+            supabase.from('scholarship_exam_answer_keys').select('*').in('question_id', batch),
+          ]);
+          if (oRes.data) optRowsAll.push(...oRes.data);
+          if (kRes.data) keyRowsAll.push(...kRes.data);
+        }
+
+        const optByQ = new Map<string, Array<Record<string, unknown>>>();
+        for (const o of optRowsAll) {
+          const qid = String(o.question_id);
+          const list = optByQ.get(qid) || [];
+          list.push(o);
+          optByQ.set(qid, list);
+        }
+        const keyByQ = new Map<string, Record<string, unknown>>();
+        for (const k of keyRowsAll) {
+          keyByQ.set(String(k.question_id), k);
+        }
+
+        for (const pq of toCopy) {
+          const qid = String(pq.id);
+          const tr = String(pq.exam_track) as DenemeExamTrack;
+          const k = keyByQ.get(qid);
+          const opts = optByQ.get(qid) || [];
+          const mapped: ExamJsonQuestionInput = {
+            exam_track: tr,
+            subject: String(pq.subject || ''),
+            topic: String(pq.topic || ''),
+            learning_outcome: String(pq.learning_outcome || ''),
+            question_order: Number(pq.question_order || 1),
+            question_text: String(pq.question_text || ''),
+            difficulty: (String(pq.difficulty || 'MEDIUM') as 'EASY' | 'MEDIUM' | 'HARD'),
+            asset_metadata: (pq.asset_metadata || {}) as ExamJsonQuestionInput['asset_metadata'],
+            options: opts.map((o) => ({
+              option_label: String(o.option_label) as 'A' | 'B' | 'C' | 'D' | 'E',
+              option_text: String(o.option_text || ''),
+              option_asset_path: o.option_asset_path ? String(o.option_asset_path) : null,
+            })),
+            correct_option: (String(k?.correct_option || 'A') as 'A' | 'B' | 'C' | 'D' | 'E'),
+            explanation: String(k?.explanation || ''),
+          };
+          if (!incomingTracks.has(tr)) {
+            preservedOtherTrackQuestions.push(mapped);
+          } else {
+            existingSameTrackQuestions.push(mapped);
+          }
+        }
+      }
+    }
+
+    // If appending to existing track(s), re-offset incoming question_order continuously after existing track count
+    const incomingPrepared: ExamJsonQuestionInput[] = overwriteExistingTrack
+      ? params.questions
+      : (() => {
+          const nextOrderByTrack = new Map<DenemeExamTrack, number>();
+          for (const eq of existingSameTrackQuestions) {
+            const cur = nextOrderByTrack.get(eq.exam_track) || 0;
+            nextOrderByTrack.set(eq.exam_track, Math.max(cur, eq.question_order));
+          }
+          return params.questions.map((q) => {
+            const nextOrder = (nextOrderByTrack.get(q.exam_track) || 0) + 1;
+            nextOrderByTrack.set(q.exam_track, nextOrder);
+            return { ...q, question_order: nextOrder };
+          });
+        })();
+
+    const mergedQuestions = [
+      ...preservedOtherTrackQuestions,
+      ...existingSameTrackQuestions,
+      ...incomingPrepared,
+    ];
 
     const { data: versionRow, error: verErr } = await supabase
       .from('scholarship_exam_question_versions')
@@ -1296,7 +1623,7 @@ export async function importExamQuestionsBulkAtomic(params: {
         exam_id: params.examId,
         version_number: nextVersionNumber,
         version_status: 'DRAFT',
-        notes: params.versionNote || `JSON Toplu Yükleme (${params.questions.length} soru)`,
+        notes: params.versionNote || `Toplu Yükleme (${params.questions.length} yeni soru)`,
       })
       .select('id')
       .single();
@@ -1306,7 +1633,7 @@ export async function importExamQuestionsBulkAtomic(params: {
     }
 
     const versionId = versionRow.id;
-    const questionRows = params.questions.map((q) => ({
+    const questionRows = mergedQuestions.map((q) => ({
       exam_id: params.examId,
       question_version_id: versionId,
       exam_track: q.exam_track,
@@ -1320,15 +1647,18 @@ export async function importExamQuestionsBulkAtomic(params: {
       asset_metadata: q.asset_metadata || {},
     }));
 
-    const { data: insertedQuestions, error: qErr } = await supabase
-      .from('scholarship_exam_questions')
-      .insert(questionRows)
-      .select('id, exam_track, question_order');
+    const insertedQuestions: Array<{ id: string; exam_track: string; question_order: number }> = [];
+    for (const batch of chunkArray(questionRows, 150)) {
+      const { data, error: qErr } = await supabase
+        .from('scholarship_exam_questions')
+        .insert(batch)
+        .select('id, exam_track, question_order');
 
-    if (qErr || !insertedQuestions) {
-      // Roll back clean draft version if insert failed
-      await supabase.from('scholarship_exam_question_versions').delete().eq('id', versionId);
-      return { ok: false, error: qErr?.message || 'Sorular eklenemedi.' };
+      if (qErr || !data) {
+        await supabase.from('scholarship_exam_question_versions').delete().eq('id', versionId);
+        return { ok: false, error: qErr?.message || 'Sorular eklenemedi.' };
+      }
+      insertedQuestions.push(...data);
     }
 
     const idLookup = new Map<string, string>();
@@ -1339,7 +1669,7 @@ export async function importExamQuestionsBulkAtomic(params: {
     const allOptionRows: Array<Record<string, unknown>> = [];
     const allKeyRows: Array<Record<string, unknown>> = [];
 
-    for (const q of params.questions) {
+    for (const q of mergedQuestions) {
       const qid = idLookup.get(`${q.exam_track}:${q.question_order}`);
       if (!qid) continue;
       q.options.forEach((opt, idx) => {
@@ -1358,27 +1688,31 @@ export async function importExamQuestionsBulkAtomic(params: {
       });
     }
 
-    const { error: optErr } = await supabase
-      .from('scholarship_exam_question_options')
-      .insert(allOptionRows);
-    if (optErr) {
-      await supabase.from('scholarship_exam_question_versions').delete().eq('id', versionId);
-      return { ok: false, error: `Şıklar eklenemedi: ${optErr.message}` };
+    for (const batch of chunkArray(allOptionRows, 300)) {
+      const { error: optErr } = await supabase
+        .from('scholarship_exam_question_options')
+        .insert(batch);
+      if (optErr) {
+        await supabase.from('scholarship_exam_question_versions').delete().eq('id', versionId);
+        return { ok: false, error: `Şıklar eklenemedi: ${optErr.message}` };
+      }
     }
 
-    const { error: keyErr } = await supabase
-      .from('scholarship_exam_answer_keys')
-      .insert(allKeyRows);
-    if (keyErr) {
-      await supabase.from('scholarship_exam_question_versions').delete().eq('id', versionId);
-      return { ok: false, error: `Cevap anahtarı eklenemedi: ${keyErr.message}` };
+    for (const batch of chunkArray(allKeyRows, 200)) {
+      const { error: keyErr } = await supabase
+        .from('scholarship_exam_answer_keys')
+        .insert(batch);
+      if (keyErr) {
+        await supabase.from('scholarship_exam_question_versions').delete().eq('id', versionId);
+        return { ok: false, error: `Cevap anahtarı eklenemedi: ${keyErr.message}` };
+      }
     }
 
     if (params.publishImmediately) {
       const pubRes = await adminPublishQuestionVersion(
         params.examId,
         versionId,
-        params.versionNote || `v${nextVersionNumber} toplu JSON yüklemesi yayımlandı`
+        params.versionNote || `v${nextVersionNumber} toplu yüklemesi yayımlandı`
       );
       if (!pubRes.ok) {
         return { ok: false, error: pubRes.error || 'Sürüm yayımlanamadı.' };
@@ -1389,7 +1723,7 @@ export async function importExamQuestionsBulkAtomic(params: {
       ok: true,
       versionId,
       versionNumber: nextVersionNumber,
-      importedCount: insertedQuestions.length,
+      importedCount: params.questions.length,
     };
   } catch (err) {
     return {

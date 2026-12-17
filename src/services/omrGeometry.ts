@@ -29,6 +29,10 @@ export interface OmrBubbleCoord {
 export interface OmrLayoutSpec {
   track: DenemeExamTrack;
   questionCount: number;
+  columns: number;
+  rowsPerColumn: number;
+  columnStartXs: number[];
+  optionStepX: number;
   optionLabels: Array<'A' | 'B' | 'C' | 'D' | 'E'>;
   fiducials: {
     tl: NormalizedPoint;
@@ -54,25 +58,30 @@ export const OMR_FIDUCIAL_CENTERS = {
  * Shared calibrated A4 optical form layout specification used identically by:
  * 1) A4 PDF Optical Sheet Generator (`omrSheetPdfService.ts`)
  * 2) Browser Web Worker Bubble Reader (`omrWorker.ts` -> `analyzeOmrImageData`)
+ *
+ * Authentic MEB / ÖSYM single-page A4 density:
+ *  - LGS (90 Questions, A-D): 3 columns × 30 rows
+ *  - YKS_TYT & KPSS (120 Questions, A-E): 4 columns × 30 rows
  */
 export function getOmrLayoutSpec(track: DenemeExamTrack): OmrLayoutSpec {
   const cfg = DEFAULT_EXAM_TRACK_CONFIGS[track];
   const optionLabels: Array<'A' | 'B' | 'C' | 'D' | 'E'> =
     cfg.optionCount === 4 ? ['A', 'B', 'C', 'D'] : ['A', 'B', 'C', 'D', 'E'];
 
-  const rowsPerColumn = Math.ceil(cfg.questionCount / 2); // 15 for LGS, 20 for YKS/KPSS
-  const col1StartX = 0.165;
-  const col2StartX = 0.595;
-  const optionStepX = 0.058;
-  const startY = 0.285;
-  const rowStepY = rowsPerColumn <= 15 ? 0.039 : 0.0315;
-  const bubbleRadiusNormX = 7.2 / OMR_A4_WIDTH_PT;
+  const isThreeColumn = cfg.questionCount <= 90;
+  const columns = isThreeColumn ? 3 : 4;
+  const rowsPerColumn = Math.ceil(cfg.questionCount / columns); // 30 for LGS 90 & YKS/KPSS 120
+  const columnStartXs = isThreeColumn ? [0.135, 0.425, 0.715] : [0.115, 0.335, 0.555, 0.775];
+  const optionStepX = isThreeColumn ? 0.044 : 0.032;
+  const startY = 0.258;
+  const rowStepY = 0.021; // Row 30 at y=0.867, strictly clear of bottom fiducials (y=0.955)
+  const bubbleRadiusNormX = (isThreeColumn ? 5.2 : 4.6) / OMR_A4_WIDTH_PT;
 
   const bubbles: OmrBubbleCoord[] = [];
   for (let q = 1; q <= cfg.questionCount; q += 1) {
-    const colIdx = q <= rowsPerColumn ? 0 : 1;
-    const rowIdx = colIdx === 0 ? q - 1 : q - rowsPerColumn - 1;
-    const baseX = colIdx === 0 ? col1StartX : col2StartX;
+    const colIdx = Math.min(columns - 1, Math.floor((q - 1) / rowsPerColumn));
+    const rowIdx = (q - 1) % rowsPerColumn;
+    const baseX = columnStartXs[colIdx];
     const ny = startY + rowIdx * rowStepY;
 
     optionLabels.forEach((optLabel, optIdx) => {
@@ -89,6 +98,10 @@ export function getOmrLayoutSpec(track: DenemeExamTrack): OmrLayoutSpec {
   return {
     track,
     questionCount: cfg.questionCount,
+    columns,
+    rowsPerColumn,
+    columnStartXs,
+    optionStepX,
     optionLabels,
     fiducials: OMR_FIDUCIAL_CENTERS,
     bubbles,
@@ -231,11 +244,11 @@ export function analyzeOmrImageData(
     trackOverride ||
     (qrPayload?.t && ['LGS', 'YKS_TYT', 'KPSS'].includes(qrPayload.t) ? qrPayload.t : 'YKS_TYT');
 
-  // 2. Detect 4 corner fiducial alignment squares
-  const tl = findCornerFiducial(data, width, height, 0.01, 0.14, 0.01, 0.12);
-  const tr = findCornerFiducial(data, width, height, 0.86, 0.99, 0.01, 0.12);
-  const bl = findCornerFiducial(data, width, height, 0.01, 0.14, 0.88, 0.99);
-  const br = findCornerFiducial(data, width, height, 0.86, 0.99, 0.88, 0.99);
+  // 2. Detect 4 corner fiducial alignment squares (strictly isolated from bubble grid y <= 0.875)
+  const tl = findCornerFiducial(data, width, height, 0.01, 0.11, 0.01, 0.10);
+  const tr = findCornerFiducial(data, width, height, 0.89, 0.99, 0.01, 0.10);
+  const bl = findCornerFiducial(data, width, height, 0.01, 0.11, 0.905, 0.995);
+  const br = findCornerFiducial(data, width, height, 0.89, 0.99, 0.905, 0.995);
 
   const fiducialsDetected = tl.found && tr.found && bl.found && br.found;
 
@@ -270,8 +283,8 @@ export function analyzeOmrImageData(
     // 3. Local paper-white illumination normalization around this question row
     const firstPt = mapPoint(rowBubbles[0].nx, rowBubbles[0].ny);
     const lastPt = mapPoint(rowBubbles[rowBubbles.length - 1].nx, rowBubbles[rowBubbles.length - 1].ny);
-    const rPx = Math.max(3, rowBubbles[0].nr * sheetWidthPx);
-    const sampleYOffset = Math.round(rPx * 1.65);
+    const rPx = Math.max(2.5, rowBubbles[0].nr * sheetWidthPx);
+    const sampleYOffset = Math.max(3, Math.round(rPx * 1.45));
 
     const bgSamples: number[] = [];
     for (const yOff of [-sampleYOffset, sampleYOffset]) {
@@ -288,25 +301,25 @@ export function analyzeOmrImageData(
       bgSamples.length > 0 ? bgSamples[Math.floor(bgSamples.length * 0.75)] : 240;
 
     // 4. Sample interior ink density for each option bubble (strictly inside outer printed circle)
-    const innerRadius = Math.max(2, rPx * 0.62);
+    const innerRadius = Math.max(1.6, rPx * 0.56);
+    const innerRadiusSq = innerRadius * innerRadius;
     const intensities: Record<string, number> = {};
     const scoredOptions: Array<{ label: 'A' | 'B' | 'C' | 'D' | 'E'; intensity: number }> = [];
 
     for (const b of rowBubbles) {
       const center = mapPoint(b.nx, b.ny);
-      const cx = Math.round(center.x);
-      const cy = Math.round(center.y);
-      const radInt = Math.ceil(innerRadius);
+      const minX = Math.max(0, Math.floor(center.x - innerRadius));
+      const maxX = Math.min(width - 1, Math.ceil(center.x + innerRadius));
+      const minY = Math.max(0, Math.floor(center.y - innerRadius));
+      const maxY = Math.min(height - 1, Math.ceil(center.y + innerRadius));
 
       let lumaSum = 0;
       let pxCount = 0;
-      for (let dy = -radInt; dy <= radInt; dy += 1) {
-        const py = cy + dy;
-        if (py < 0 || py >= height) continue;
-        for (let dx = -radInt; dx <= radInt; dx += 1) {
-          if (dx * dx + dy * dy > innerRadius * innerRadius) continue;
-          const px = cx + dx;
-          if (px < 0 || px >= width) continue;
+      for (let py = minY; py <= maxY; py += 1) {
+        const dy = py - center.y;
+        for (let px = minX; px <= maxX; px += 1) {
+          const dx = px - center.x;
+          if (dx * dx + dy * dy > innerRadiusSq) continue;
           lumaSum += getLuma(data, (py * width + px) * 4);
           pxCount += 1;
         }

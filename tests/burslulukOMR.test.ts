@@ -18,21 +18,27 @@ const MIGRATION_SQL = fs.readFileSync(
   'utf8'
 );
 
-test('OMR layout geometry provides exact calibrated bubble coordinates for LGS (30q/4opt), YKS-TYT (40q/5opt), KPSS (40q/5opt)', () => {
+test('OMR layout geometry provides exact calibrated single-A4 coordinates for LGS (90q/3x30/4opt), YKS-TYT (120q/4x30/5opt), KPSS (120q/4x30/5opt)', () => {
   const lgs = getOmrLayoutSpec('LGS');
-  assert.equal(lgs.questionCount, 30);
+  assert.equal(lgs.questionCount, 90);
+  assert.equal(lgs.columns, 3);
+  assert.equal(lgs.rowsPerColumn, 30);
   assert.deepEqual(lgs.optionLabels, ['A', 'B', 'C', 'D']);
-  assert.equal(lgs.bubbles.length, 120);
+  assert.equal(lgs.bubbles.length, 360);
 
   const tyt = getOmrLayoutSpec('YKS_TYT');
-  assert.equal(tyt.questionCount, 40);
+  assert.equal(tyt.questionCount, 120);
+  assert.equal(tyt.columns, 4);
+  assert.equal(tyt.rowsPerColumn, 30);
   assert.deepEqual(tyt.optionLabels, ['A', 'B', 'C', 'D', 'E']);
-  assert.equal(tyt.bubbles.length, 200);
+  assert.equal(tyt.bubbles.length, 600);
 
   const kpss = getOmrLayoutSpec('KPSS');
-  assert.equal(kpss.questionCount, 40);
+  assert.equal(kpss.questionCount, 120);
+  assert.equal(kpss.columns, 4);
+  assert.equal(kpss.rowsPerColumn, 30);
   assert.deepEqual(kpss.optionLabels, ['A', 'B', 'C', 'D', 'E']);
-  assert.equal(kpss.bubbles.length, 200);
+  assert.equal(kpss.bubbles.length, 600);
 });
 
 test('OMR calibrated reader accurately recognizes filled and blank bubbles across shifted & unevenly lit A4 scans', () => {
@@ -121,34 +127,35 @@ test('OMR reader flags double-marks (MULTI_MARK) and faint/erased smudges (LOW_C
   assert.equal(q4.mark_status, 'BLANK');
 });
 
-test('Manual OMR review override feeds unified scoring engine with 100% parity to ONLINE scoring', () => {
-  const questions: ScoringQuestionInput[] = Array.from({ length: 30 }, (_, idx) => ({
+test('Manual OMR review override feeds unified scoring engine with 100% parity to ONLINE scoring (90Q LGS)', () => {
+  const questions: ScoringQuestionInput[] = Array.from({ length: 90 }, (_, idx) => ({
     question_id: `q-${idx + 1}`,
     question_order: idx + 1,
-    subject: idx < 10 ? 'Türkçe' : idx < 20 ? 'Matematik' : 'Fen Bilimleri',
+    subject: idx < 20 ? 'Türkçe' : idx < 70 ? 'Matematik' : 'Fen Bilimleri',
     topic: 'Genel',
     correct_option: 'B',
   }));
 
   const marks: Record<number, Array<{ option: 'A' | 'B' | 'C' | 'D' | 'E'; darkness: number }>> = {};
-  for (let q = 1; q <= 24; q += 1) {
+  for (let q = 1; q <= 74; q += 1) {
     marks[q] = [{ option: 'B', darkness: 0.84 }];
   }
-  // Q25 has double mark -> admin manually overrides to B
-  marks[25] = [
+  // Q75 has double mark -> admin manually overrides to B (making 75 correct)
+  marks[75] = [
     { option: 'A', darkness: 0.78 },
     { option: 'B', darkness: 0.8 },
   ];
-  // Q26..Q28 wrong (C)
-  marks[26] = [{ option: 'C', darkness: 0.84 }];
-  marks[27] = [{ option: 'C', darkness: 0.84 }];
-  marks[28] = [{ option: 'C', darkness: 0.84 }];
+  // Q76..Q84 wrong (9 wrong)
+  for (let q = 76; q <= 84; q += 1) {
+    marks[q] = [{ option: 'C', darkness: 0.84 }];
+  }
+  // Q85..Q90 blank (6 blank)
 
   const analysis = analyzeOmrImageData(renderSyntheticOmrBitmap({ track: 'LGS', marks }), 'LGS');
-  // Simulate Super Admin manual override on Q25
+  // Simulate Super Admin manual override on Q75
   const overriddenAnswers: Record<string, string | null> = {};
   for (const row of analysis.answers) {
-    const finalOpt = row.question_order === 25 ? 'B' : row.final_option;
+    const finalOpt = row.question_order === 75 ? 'B' : row.final_option;
     overriddenAnswers[`q-${row.question_order}`] = finalOpt;
   }
 
@@ -165,11 +172,12 @@ test('Manual OMR review override feeds unified scoring engine with 100% parity t
     answersByQuestionId: overriddenAnswers,
   });
 
-  // 25 correct, 3 wrong, 2 blank -> Net = 25 - (3/3) = 24.00
-  assert.equal(omrScore.correct_count, 25);
-  assert.equal(omrScore.incorrect_count, 3);
-  assert.equal(omrScore.blank_count, 2);
-  assert.equal(omrScore.total_net, 24);
+  // 75 correct, 9 wrong, 6 blank -> Net = 75 - (9/3) = 72.00 (%50 Başarı Bursu Adayı)
+  assert.equal(omrScore.correct_count, 75);
+  assert.equal(omrScore.incorrect_count, 9);
+  assert.equal(omrScore.blank_count, 6);
+  assert.equal(omrScore.total_net, 72);
+  assert.equal(omrScore.scholarship_candidate_tier, '%50 Başarı Bursu Adayı');
   assert.deepEqual(omrScore, onlineScore);
 });
 

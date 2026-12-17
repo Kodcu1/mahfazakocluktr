@@ -87,8 +87,8 @@ const SUBJECT_ORDER_BY_TRACK: Record<DenemeExamTrack, string[]> = {
     'Matematik',
     'Fen Bilimleri',
   ],
-  YKS_TYT: ['Türkçe', 'Sosyal Bilimler', 'Matematik', 'Fen Bilimleri'],
-  KPSS: ['Türkçe', 'Matematik', 'Genel Kültür'],
+  YKS_TYT: ['Türkçe', 'Sosyal Bilimler', 'Temel Matematik', 'Fen Bilimleri'],
+  KPSS: ['Türkçe', 'Matematik', 'Tarih', 'Coğrafya', 'Vatandaşlık', 'Güncel Bilgiler'],
 };
 
 function foldTurkishAscii(input: string): string {
@@ -128,7 +128,7 @@ export function detectImportFileRole(fileName: string): ImportFileRole {
 export function normalizeTurkishSubjectName(raw: string, track: DenemeExamTrack): string {
   const folded = foldTurkishAscii(raw);
   if (!folded) {
-    return track === 'KPSS' ? 'Genel Kültür' : 'Türkçe';
+    return 'Türkçe';
   }
 
   if (
@@ -139,7 +139,9 @@ export function normalizeTurkishSubjectName(raw: string, track: DenemeExamTrack)
     return 'Türkçe';
   }
   if (folded.includes('inkilap') || folded.includes('ataturkculuk')) {
-    return track === 'LGS' ? 'T.C. İnkılap Tarihi ve Atatürkçülük' : 'Sosyal Bilimler';
+    if (track === 'LGS') return 'T.C. İnkılap Tarihi ve Atatürkçülük';
+    if (track === 'KPSS') return 'Tarih';
+    return 'Sosyal Bilimler';
   }
   if (folded.includes('din kulturu') || folded.includes('ahlak bilgisi')) {
     return track === 'LGS' ? 'Din Kültürü ve Ahlak Bilgisi' : 'Sosyal Bilimler';
@@ -148,12 +150,12 @@ export function normalizeTurkishSubjectName(raw: string, track: DenemeExamTrack)
     return 'İngilizce';
   }
   if (
+    folded.includes('temel matematik') ||
     folded.includes('matematik') ||
     folded.includes('geometri') ||
-    folded.includes('temel matematik') ||
     folded.includes('sayisal mantik')
   ) {
-    return 'Matematik';
+    return track === 'YKS_TYT' ? 'Temel Matematik' : 'Matematik';
   }
   if (
     folded.includes('fen bilimleri') ||
@@ -165,17 +167,24 @@ export function normalizeTurkishSubjectName(raw: string, track: DenemeExamTrack)
   ) {
     return 'Fen Bilimleri';
   }
-  if (folded.includes('genel kultur') || folded.includes('vatandaslik') || folded.includes('guncel')) {
-    return track === 'KPSS' ? 'Genel Kültür' : 'Sosyal Bilimler';
+  if (track === 'KPSS') {
+    if (folded.includes('tarih')) return 'Tarih';
+    if (folded.includes('cografya')) return 'Coğrafya';
+    if (folded.includes('vatandaslik') || folded.includes('anayasa')) return 'Vatandaşlık';
+    if (folded.includes('guncel')) return 'Güncel Bilgiler';
+    if (folded.includes('genel kultur')) return 'Tarih';
   }
   if (
+    folded.includes('genel kultur') ||
+    folded.includes('vatandaslik') ||
+    folded.includes('guncel') ||
     folded.includes('sosyal bilimler') ||
     folded === 'sosyal' ||
     folded.includes('tarih') ||
     folded.includes('cografya') ||
     folded.includes('felsefe')
   ) {
-    return track === 'KPSS' ? 'Genel Kültür' : 'Sosyal Bilimler';
+    return 'Sosyal Bilimler';
   }
 
   return raw.trim();
@@ -697,7 +706,14 @@ export function applyImportCountModeAndBuildTrackConfig(params: {
   updatedTrackConfig: ExamTrackConfig;
   jsonImportQuestions: ExamJsonQuestionInput[];
 } {
-  const baseCfg = params.existingTrackConfig || DEFAULT_EXAM_TRACK_CONFIGS[params.examTrack];
+  const defaultCfg = DEFAULT_EXAM_TRACK_CONFIGS[params.examTrack];
+  const baseCfg: ExamTrackConfig = {
+    ...defaultCfg,
+    ...(params.existingTrackConfig || {}),
+    optionCount: params.existingTrackConfig?.optionCount ?? defaultCfg.optionCount,
+    wrongPenaltyDivisor:
+      params.existingTrackConfig?.wrongPenaltyDivisor ?? defaultCfg.wrongPenaltyDivisor,
+  };
   const canonicalOrder = SUBJECT_ORDER_BY_TRACK[params.examTrack];
 
   const sortedAll = [...params.questions].sort((a, b) => {
@@ -747,9 +763,9 @@ export function applyImportCountModeAndBuildTrackConfig(params: {
   }));
 
   const count = finalQuestions.length;
-  let durationMinutes = baseCfg.durationMinutes;
+  let durationMinutes = defaultCfg.durationMinutes;
   if (params.examTrack === 'LGS' && count >= 85) {
-    durationMinutes = 155; // Official LGS: 75 dk Sözel + 80 dk Sayısal
+    durationMinutes = 155; // Official MEB LGS: 75 dk Sözel + 80 dk Sayısal
   } else if (params.examTrack === 'YKS_TYT' && count >= 115) {
     durationMinutes = 165; // Official ÖSYM TYT: 165 dk
   } else if (params.examTrack === 'KPSS' && count >= 115) {
@@ -763,7 +779,7 @@ export function applyImportCountModeAndBuildTrackConfig(params: {
     ...baseCfg,
     questionCount: count,
     durationMinutes,
-    subjects: subjects.length > 0 ? subjects : baseCfg.subjects,
+    subjects: subjects.length > 0 ? subjects : defaultCfg.subjects,
   };
 
   const jsonImportQuestions: ExamJsonQuestionInput[] = finalQuestions.map((q) => ({

@@ -90,6 +90,7 @@ export const SmartBookletImporterPanel: React.FC<SmartBookletImporterPanelProps>
   const [renderedPages, setRenderedPages] = useState<RenderedBookletPage[]>([]);
   const [versionNote, setVersionNote] = useState('Akıllı Kitapçık İçe Aktarımı');
   const [publishNow, setPublishNow] = useState(true);
+  const [overwriteExistingTrack, setOverwriteExistingTrack] = useState(true);
   const [publishing, setPublishing] = useState(false);
   const [publishStatus, setPublishStatus] = useState<string | null>(null);
 
@@ -343,17 +344,28 @@ export const SmartBookletImporterPanel: React.FC<SmartBookletImporterPanelProps>
     setCropRectPct(null);
   };
 
-  const activePublishPreview = useMemo(
-    () =>
-      applyImportCountModeAndBuildTrackConfig({
-        questions: drafts,
-        examTrack: targetTrack,
-        mode: importMode,
-        curatedTargetCount,
-        existingTrackConfig: activeExam?.exam_tracks?.[targetTrack],
-      }),
-    [activeExam, curatedTargetCount, drafts, importMode, targetTrack]
+  const distinctDraftTracks = useMemo(
+    () => Array.from(new Set(drafts.map((d) => d.exam_track))) as DenemeExamTrack[],
+    [drafts]
   );
+  const isMultiTrackBatch = distinctDraftTracks.length > 1;
+
+  const activePublishPreview = useMemo(() => {
+    if (isMultiTrackBatch) {
+      return {
+        finalQuestions: drafts,
+        updatedTrackConfig:
+          activeExam?.exam_tracks?.[targetTrack] || DEFAULT_EXAM_TRACK_CONFIGS[targetTrack],
+      };
+    }
+    return applyImportCountModeAndBuildTrackConfig({
+      questions: drafts,
+      examTrack: distinctDraftTracks[0] || targetTrack,
+      mode: importMode,
+      curatedTargetCount,
+      existingTrackConfig: activeExam?.exam_tracks?.[distinctDraftTracks[0] || targetTrack],
+    });
+  }, [activeExam, curatedTargetCount, distinctDraftTracks, drafts, importMode, isMultiTrackBatch, targetTrack]);
 
   const activeMissingAnswerCount = useMemo(
     () => activePublishPreview.finalQuestions.filter((q) => !q.correct_option).length,
@@ -426,6 +438,7 @@ export const SmartBookletImporterPanel: React.FC<SmartBookletImporterPanelProps>
       curatedTargetCount,
       versionNote,
       publishImmediately: publishNow,
+      overwriteExistingTrack,
       onStatus: setPublishStatus,
     });
     setPublishing(false);
@@ -438,7 +451,9 @@ export const SmartBookletImporterPanel: React.FC<SmartBookletImporterPanelProps>
 
     const summaryMsg = `${res.importedCount} soru (${targetTrack} · ${
       res.updatedTrackConfig?.durationMinutes || ''
-    } dk) v${res.versionNumber} olarak aktarıldı${publishNow ? ' ve yayımlandı' : ''}.${
+    } dk) ${
+      overwriteExistingTrack ? 'mevcut alan temizlenerek' : 'mevcut soruların devamına eklenerek'
+    } v${res.versionNumber} olarak aktarıldı${publishNow ? ' ve yayımlandı' : ''}.${
       res.error ? ` Uyarı: ${res.error}` : ''
     }`;
     await onPublished(summaryMsg);
@@ -537,6 +552,26 @@ export const SmartBookletImporterPanel: React.FC<SmartBookletImporterPanelProps>
             kitapçıklarını ayrı gruplar hâlinde, varsa Cevap Anahtarı dosyasıyla birlikte yükleyiniz.
           </p>
         </div>
+
+        {/* Overwrite Existing Track Questions Toggle */}
+        <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50/80 hover:bg-slate-50 cursor-pointer select-none text-xs transition">
+          <input
+            type="checkbox"
+            checked={overwriteExistingTrack}
+            onChange={(e) => setOverwriteExistingTrack(e.target.checked)}
+            className="mt-0.5 w-4 h-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 cursor-pointer shrink-0"
+          />
+          <div className="space-y-0.5">
+            <div className="font-extrabold text-slate-900">
+              Yüklemeden önce bu alandaki mevcut soruları temizle
+            </div>
+            <div className="text-[11px] text-slate-600 leading-relaxed">
+              {overwriteExistingTrack
+                ? `İşaretli: Yeni yüklenen sorular yalnızca ${targetTrack} alanındaki eski soruların üzerine temiz şekilde yazılır; diğer sınav alanları korunur.`
+                : `İşaretli değil: ${targetTrack} alanındaki mevcut sorular korunur ve yeni yüklenen sorular devamına sırayla eklenir.`}
+            </div>
+          </div>
+        </label>
 
         {/* Compact Dropzone */}
         <div
@@ -704,8 +739,9 @@ export const SmartBookletImporterPanel: React.FC<SmartBookletImporterPanelProps>
           <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 pb-3">
             <div className="text-xs">
               <div className="font-black text-slate-900 text-sm">
-                Önizleme: {activePublishPreview.finalQuestions.length} Soru ·{' '}
-                {activePublishPreview.updatedTrackConfig.durationMinutes} dk ({targetTrack})
+                {isMultiTrackBatch
+                  ? `Önizleme: ${activePublishPreview.finalQuestions.length} Soru (${distinctDraftTracks.join(' + ')} Çoklu Paket)`
+                  : `Önizleme: ${activePublishPreview.finalQuestions.length} Soru · ${activePublishPreview.updatedTrackConfig.durationMinutes} dk (${distinctDraftTracks[0] || targetTrack})`}
               </div>
               <div className="text-slate-500 mt-0.5">
                 Eşleşen Cevap: {drafts.filter((q) => Boolean(q.correct_option)).length} · Eksik:{' '}
@@ -885,7 +921,10 @@ export const SmartBookletImporterPanel: React.FC<SmartBookletImporterPanelProps>
                     </div>
 
                     <div className="flex items-center gap-1">
-                      {optionLabels.map((lbl) => (
+                      {(DEFAULT_EXAM_TRACK_CONFIGS[q.exam_track || targetTrack].optionCount === 4
+                        ? (['A', 'B', 'C', 'D'] as OptionLetter[])
+                        : (['A', 'B', 'C', 'D', 'E'] as OptionLetter[])
+                      ).map((lbl) => (
                         <button
                           key={lbl}
                           type="button"
@@ -1059,6 +1098,14 @@ export const SmartBookletImporterPanel: React.FC<SmartBookletImporterPanelProps>
                 placeholder="Sürüm notu..."
                 className="px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white w-48"
               />
+              <label className="flex items-center gap-1.5 font-semibold text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={overwriteExistingTrack}
+                  onChange={(e) => setOverwriteExistingTrack(e.target.checked)}
+                />
+                <span>Mevcut alanı temizle</span>
+              </label>
               <label className="flex items-center gap-1.5 font-semibold text-slate-200 cursor-pointer">
                 <input
                   type="checkbox"

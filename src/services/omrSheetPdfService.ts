@@ -106,27 +106,38 @@ export async function downloadCalibratedOmrSheetPdf(input: OmrSheetPdfInput): Pr
   // Outer calibrated frame hairline
   canvasShapes.push({
     type: 'rect',
-    x: 42,
-    y: 190,
-    w: OMR_A4_WIDTH_PT - 84,
-    h: OMR_A4_HEIGHT_PT - 255,
+    x: 34,
+    y: 188,
+    w: OMR_A4_WIDTH_PT - 68,
+    h: OMR_A4_HEIGHT_PT - 246,
     lineWidth: 0.75,
     lineColor: '#CBD5E1',
   });
 
-  // Center column separator hairline
-  canvasShapes.push({
-    type: 'line',
-    x1: OMR_A4_WIDTH_PT / 2,
-    y1: 205,
-    x2: OMR_A4_WIDTH_PT / 2,
-    y2: OMR_A4_HEIGHT_PT - 75,
-    lineWidth: 0.5,
-    lineColor: '#E2E8F0',
-  });
+  // Dynamic column separator hairlines (2 dividers for 3-col LGS, 3 dividers for 4-col YKS/KPSS)
+  const isThreeColumn = layout.columns <= 3;
+  const qNumOffsetPt = isThreeColumn ? 25 : 22;
+  const bubbleRadiusPt = layout.bubbles[0].nr * OMR_A4_WIDTH_PT;
+
+  for (let c = 0; c < layout.columns - 1; c += 1) {
+    const prevColLastX =
+      (layout.columnStartXs[c] + (layout.optionLabels.length - 1) * layout.optionStepX) *
+        OMR_A4_WIDTH_PT +
+      bubbleRadiusPt;
+    const nextColStartX = layout.columnStartXs[c + 1] * OMR_A4_WIDTH_PT - qNumOffsetPt;
+    const dividerX = (prevColLastX + nextColStartX) / 2;
+    canvasShapes.push({
+      type: 'line',
+      x1: dividerX,
+      y1: 200,
+      x2: dividerX,
+      y2: OMR_A4_HEIGHT_PT - 64,
+      lineWidth: 0.5,
+      lineColor: '#E2E8F0',
+    });
+  }
 
   // Draw exact calibrated optical bubbles matching omrGeometry.ts
-  const bubbleRadiusPt = layout.bubbles[0].nr * OMR_A4_WIDTH_PT;
   for (const b of layout.bubbles) {
     canvasShapes.push({
       type: 'ellipse',
@@ -134,32 +145,32 @@ export async function downloadCalibratedOmrSheetPdf(input: OmrSheetPdfInput): Pr
       y: b.ny * OMR_A4_HEIGHT_PT,
       r1: bubbleRadiusPt,
       r2: bubbleRadiusPt,
-      lineWidth: 0.9,
+      lineWidth: 0.85,
       lineColor: '#475569',
     });
   }
 
   // Overlay question numbers & bubble option letters at exact calibrated positions
   const positionedLabels: Content[] = [];
-  const rowsPerColumn = Math.ceil(layout.questionCount / 2);
+  const rowsPerColumn = layout.rowsPerColumn;
 
   // Column option headers (A B C D [E])
-  [0, 1].forEach((colIdx) => {
-    const firstQ = colIdx === 0 ? 1 : rowsPerColumn + 1;
+  for (let colIdx = 0; colIdx < layout.columns; colIdx += 1) {
+    const firstQ = colIdx * rowsPerColumn + 1;
     const sampleRow = layout.bubbles.filter((b) => b.questionOrder === firstQ);
     sampleRow.forEach((b) => {
       positionedLabels.push({
         text: b.optionLabel,
-        fontSize: 8.5,
+        fontSize: isThreeColumn ? 8 : 7.5,
         bold: true,
         color: '#0B6E75',
         absolutePosition: {
-          x: b.nx * OMR_A4_WIDTH_PT - 3.2,
-          y: b.ny * OMR_A4_HEIGHT_PT - 24,
+          x: b.nx * OMR_A4_WIDTH_PT - 2.8,
+          y: b.ny * OMR_A4_HEIGHT_PT - 19,
         },
       });
     });
-  });
+  }
 
   // Question numbers & crisp faint letter guides inside bubbles
   const seenQ = new Set<number>();
@@ -169,20 +180,24 @@ export async function downloadCalibratedOmrSheetPdf(input: OmrSheetPdfInput): Pr
 
     if (!seenQ.has(b.questionOrder)) {
       seenQ.add(b.questionOrder);
+      const qLabel = String(b.questionOrder).padStart(b.questionOrder >= 100 ? 3 : 2, '0');
       positionedLabels.push({
-        text: String(b.questionOrder).padStart(2, '0'),
-        fontSize: 9,
+        text: qLabel,
+        fontSize: isThreeColumn ? 8 : 7.2,
         bold: true,
         color: '#0F172A',
-        absolutePosition: { x: cx - 34, y: cy - 5.2 },
+        absolutePosition: {
+          x: cx - (b.questionOrder >= 100 ? qNumOffsetPt + 2 : qNumOffsetPt),
+          y: cy - 4.3,
+        },
       });
     }
 
     positionedLabels.push({
       text: b.optionLabel,
-      fontSize: 6.5,
+      fontSize: isThreeColumn ? 5.8 : 5.2,
       color: '#94A3B8',
-      absolutePosition: { x: cx - 2.3, y: cy - 3.8 },
+      absolutePosition: { x: cx - 2.0, y: cy - 3.1 },
     });
   }
 

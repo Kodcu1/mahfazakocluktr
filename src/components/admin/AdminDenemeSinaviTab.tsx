@@ -54,9 +54,12 @@ import {
   adminRegenerateCandidatePin,
   adminResetCandidateAttempt,
   adminUpdateScholarshipStatus,
+  clearAdminTrackQuestions,
   cloneAdminExam,
+  deleteAdminExam,
   deleteAdminExamSession,
   deleteAdminQuestion,
+  deleteAdminQuestionsBulk,
   downloadCandidatesCsv,
   loadAdminExamDashboardData,
   QuestionVersionRecord,
@@ -135,6 +138,8 @@ export const AdminDenemeSinaviTab: React.FC = () => {
   const [selectedVersionId, setSelectedVersionId] = useState<string>('');
   const [qSearch, setQSearch] = useState('');
   const [qPage, setQPage] = useState(1);
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState<string[]>([]);
+  const selectAllCheckboxRef = useRef<HTMLInputElement | null>(null);
   const [showImporter, setShowImporter] = useState(false);
   const [pendingUploadFiles, setPendingUploadFiles] = useState<File[] | null>(null);
   const toolbarFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -187,6 +192,27 @@ export const AdminDenemeSinaviTab: React.FC = () => {
     examCode: string;
     pin: string;
   } | null>(null);
+  const [deleteConfirmAction, setDeleteConfirmAction] = useState<
+    | { kind: 'exam'; examId: string; title: string }
+    | {
+        kind: 'track_questions';
+        versionId: string;
+        track: DenemeExamTrack;
+        count: number;
+        versionLabel: string;
+        isPublished: boolean;
+      }
+    | {
+        kind: 'bulk_questions';
+        versionId: string;
+        track: DenemeExamTrack;
+        questionIds: string[];
+        versionLabel: string;
+        isPublished: boolean;
+      }
+    | null
+  >(null);
+  const [executingDelete, setExecutingDelete] = useState(false);
 
   const refreshData = useCallback(async () => {
     setLoading(true);
@@ -253,6 +279,26 @@ export const AdminDenemeSinaviTab: React.FC = () => {
     }
   }, [qTrackFilter, qCorrectOpt]);
 
+  // Active version & track totals
+  const activeVersionRecord = useMemo(
+    () => versions.find((v) => v.id === selectedVersionId) || null,
+    [versions, selectedVersionId]
+  );
+  const activeVersionLabel = activeVersionRecord
+    ? `v${activeVersionRecord.version_number} (${activeVersionRecord.version_status})`
+    : 'Aktif Sürüm';
+  const isActiveVersionPublished = activeVersionRecord?.version_status === 'PUBLISHED';
+
+  const trackVersionQuestionCount = useMemo(
+    () =>
+      questions.filter(
+        (q) =>
+          (!selectedVersionId || q.question_version_id === selectedVersionId) &&
+          q.exam_track === qTrackFilter
+      ).length,
+    [questions, selectedVersionId, qTrackFilter]
+  );
+
   // Filtered & paginated questions (20/page)
   const filteredQuestions = useMemo(() => {
     const term = qSearch.trim().toLowerCase();
@@ -272,6 +318,47 @@ export const AdminDenemeSinaviTab: React.FC = () => {
   useEffect(() => {
     setQPage(1);
   }, [qTrackFilter, selectedVersionId, qSearch]);
+
+  useEffect(() => {
+    setSelectedQuestionIds([]);
+  }, [selectedExamId, selectedVersionId, qTrackFilter]);
+
+  const filteredQuestionIdSet = useMemo(
+    () => new Set(filteredQuestions.map((q) => q.id)),
+    [filteredQuestions]
+  );
+  const selectedQuestionIdSet = useMemo(
+    () => new Set(selectedQuestionIds),
+    [selectedQuestionIds]
+  );
+  const selectedFilteredIds = useMemo(
+    () => selectedQuestionIds.filter((id) => filteredQuestionIdSet.has(id)),
+    [selectedQuestionIds, filteredQuestionIdSet]
+  );
+  const allFilteredSelected =
+    filteredQuestions.length > 0 && selectedFilteredIds.length === filteredQuestions.length;
+  const someFilteredSelected =
+    selectedFilteredIds.length > 0 && selectedFilteredIds.length < filteredQuestions.length;
+
+  useEffect(() => {
+    if (selectAllCheckboxRef.current) {
+      selectAllCheckboxRef.current.indeterminate = someFilteredSelected;
+    }
+  }, [someFilteredSelected]);
+
+  const handleToggleSelectAllFiltered = () => {
+    if (allFilteredSelected) {
+      setSelectedQuestionIds((prev) => prev.filter((id) => !filteredQuestionIdSet.has(id)));
+    } else {
+      setSelectedQuestionIds(filteredQuestions.map((q) => q.id));
+    }
+  };
+
+  const handleToggleQuestionSelection = (questionId: string) => {
+    setSelectedQuestionIds((prev) =>
+      prev.includes(questionId) ? prev.filter((id) => id !== questionId) : [...prev, questionId]
+    );
+  };
 
   const totalQPages = Math.max(1, Math.ceil(filteredQuestions.length / PAGE_SIZE));
   const paginatedQuestions = useMemo(() => {
@@ -378,6 +465,69 @@ export const AdminDenemeSinaviTab: React.FC = () => {
     }
     if (res.examId) setSelectedExamId(res.examId);
     setFeedback({ type: 'ok', text: 'Sınav taslak olarak kopyalandı.' });
+    await refreshData();
+  };
+
+  const handleConfirmDeleteAction = async () => {
+    if (!deleteConfirmAction || executingDelete) return;
+    setExecutingDelete(true);
+    if (deleteConfirmAction.kind === 'exam') {
+      const res = await deleteAdminExam(deleteConfirmAction.examId);
+      setExecutingDelete(false);
+      setDeleteConfirmAction(null);
+      if (!res.ok) {
+        setFeedback({ type: 'err', text: res.error || 'Deneme sınavı silinemedi.' });
+        return;
+      }
+      setSelectedExamId('');
+      setFeedback({
+        type: 'ok',
+        text: `"${deleteConfirmAction.title}" deneme sınavı ve bağlı tüm kayıtlar güvenli şekilde silindi.`,
+      });
+      await refreshData();
+      return;
+    }
+
+    if (deleteConfirmAction.kind === 'bulk_questions') {
+      const res = await deleteAdminQuestionsBulk({
+        questionIds: deleteConfirmAction.questionIds,
+        versionId: deleteConfirmAction.versionId,
+        examTrack: deleteConfirmAction.track,
+      });
+      setExecutingDelete(false);
+      setDeleteConfirmAction(null);
+      if (!res.ok) {
+        setFeedback({ type: 'err', text: res.error || 'Seçilen sorular silinemedi.' });
+        return;
+      }
+      setSelectedQuestionIds([]);
+      setFeedback({
+        type: 'ok',
+        text: `${formatExamTrackLabel(deleteConfirmAction.track)} alanında seçili ${
+          res.deletedCount ?? deleteConfirmAction.questionIds.length
+        } soru silindi ve kalan soru numaraları yeniden sıralandı.`,
+      });
+      await refreshData();
+      return;
+    }
+
+    const res = await clearAdminTrackQuestions(
+      deleteConfirmAction.versionId,
+      deleteConfirmAction.track
+    );
+    setExecutingDelete(false);
+    setDeleteConfirmAction(null);
+    if (!res.ok) {
+      setFeedback({ type: 'err', text: res.error || 'Alan soruları temizlenemedi.' });
+      return;
+    }
+    setSelectedQuestionIds([]);
+    setFeedback({
+      type: 'ok',
+      text: `${formatExamTrackLabel(deleteConfirmAction.track)} alanındaki ${
+        res.deletedCount ?? deleteConfirmAction.count
+      } soru temizlendi.`,
+    });
     await refreshData();
   };
 
@@ -823,7 +973,23 @@ export const AdminDenemeSinaviTab: React.FC = () => {
             <div className="space-y-3 text-xs pt-2 border-t border-slate-100">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-extrabold text-slate-900">Sınav Bilgileri</h3>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeExam && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDeleteConfirmAction({
+                          kind: 'exam',
+                          examId: activeExam.id,
+                          title: activeExam.title,
+                        })
+                      }
+                      className="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 font-bold text-rose-700 inline-flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Denemeyi Sil</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => void handleCloneExam()}
@@ -1260,6 +1426,27 @@ export const AdminDenemeSinaviTab: React.FC = () => {
                   </div>
                 )}
               </div>
+
+              <button
+                type="button"
+                disabled={!selectedVersionId || trackVersionQuestionCount === 0}
+                onClick={() => {
+                  if (!selectedVersionId || trackVersionQuestionCount === 0) return;
+                  setDeleteConfirmAction({
+                    kind: 'track_questions',
+                    versionId: selectedVersionId,
+                    track: qTrackFilter,
+                    count: trackVersionQuestionCount,
+                    versionLabel: activeVersionLabel,
+                    isPublished: isActiveVersionPublished,
+                  });
+                }}
+                className="px-3.5 py-2 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold inline-flex items-center gap-1.5 transition disabled:opacity-40 disabled:cursor-not-allowed"
+                title={`Yalnızca ${formatExamTrackLabel(qTrackFilter)} alanındaki (${activeVersionLabel}) tüm soruları temizler`}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Alanı Temizle (Tümünü Sil)</span>
+              </button>
             </div>
           </div>
 
@@ -1296,17 +1483,73 @@ export const AdminDenemeSinaviTab: React.FC = () => {
                 Mevcut Sorular — {formatExamTrackLabel(qTrackFilter)} ({filteredQuestions.length}{' '}
                 soru)
               </div>
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
-                <input
-                  type="text"
-                  value={qSearch}
-                  onChange={(e) => setQSearch(e.target.value)}
-                  placeholder="Soru, ders veya konu ara..."
-                  className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 w-56"
-                />
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                  <input
+                    type="text"
+                    value={qSearch}
+                    onChange={(e) => setQSearch(e.target.value)}
+                    placeholder="Soru, ders veya konu ara..."
+                    className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 w-56"
+                  />
+                </div>
               </div>
             </div>
+
+            {/* Bulk Selection & Action Bar */}
+            {filteredQuestions.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                <label className="inline-flex items-center gap-2 cursor-pointer select-none font-bold text-slate-700">
+                  <input
+                    ref={selectAllCheckboxRef}
+                    type="checkbox"
+                    checked={allFilteredSelected}
+                    onChange={handleToggleSelectAllFiltered}
+                    className="w-4 h-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 cursor-pointer"
+                  />
+                  <span>Tümünü Seç</span>
+                  <span className="font-semibold text-slate-500">
+                    ({filteredQuestions.length} soru)
+                  </span>
+                </label>
+
+                <div className="flex items-center gap-2">
+                  {selectedFilteredIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedQuestionIds([])}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 font-semibold"
+                    >
+                      Seçimi Temizle
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={selectedFilteredIds.length === 0 || !selectedVersionId}
+                    onClick={() => {
+                      if (selectedFilteredIds.length === 0 || !selectedVersionId) return;
+                      setDeleteConfirmAction({
+                        kind: 'bulk_questions',
+                        versionId: selectedVersionId,
+                        track: qTrackFilter,
+                        questionIds: selectedFilteredIds,
+                        versionLabel: activeVersionLabel,
+                        isPublished: isActiveVersionPublished,
+                      });
+                    }}
+                    className={`px-3 py-1.5 rounded-lg font-bold inline-flex items-center gap-1.5 transition ${
+                      selectedFilteredIds.length > 0
+                        ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-xs'
+                        : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                    }`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Seçilenleri Sil ({selectedFilteredIds.length})</span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {paginatedQuestions.length === 0 ? (
               <div className="py-10 text-center text-xs text-slate-500">
@@ -1316,55 +1559,83 @@ export const AdminDenemeSinaviTab: React.FC = () => {
               </div>
             ) : (
               <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl">
-                {paginatedQuestions.map((q) => (
-                  <div
-                    key={q.id}
-                    className="p-3 hover:bg-slate-50/80 flex items-center justify-between gap-3 text-xs transition"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="px-2 py-0.5 rounded bg-slate-900 text-white font-mono font-bold text-[11px]">
-                          #{q.question_order}
-                        </span>
-                        <span className="font-bold text-teal-800">{q.subject}</span>
-                        {q.topic && <span className="text-slate-400">· {q.topic}</span>}
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-black text-[11px]">
-                          Cevap: {q.correct_option}
-                        </span>
-                        {q.asset_metadata?.image_path && (
-                          <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 font-semibold text-[10px] inline-flex items-center gap-1">
-                            <ImageIcon className="w-3 h-3" />
-                            Görselli
-                          </span>
-                        )}
+                {paginatedQuestions.map((q) => {
+                  const isSelected = selectedQuestionIdSet.has(q.id);
+                  return (
+                    <div
+                      key={q.id}
+                      className={`p-3 flex items-center justify-between gap-3 text-xs transition ${
+                        isSelected ? 'bg-rose-50/50' : 'hover:bg-slate-50/80'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => handleToggleQuestionSelection(q.id)}
+                          aria-label={`Soru #${q.question_order} seç`}
+                          className="mt-0.5 w-4 h-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 cursor-pointer shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-2 py-0.5 rounded bg-slate-900 text-white font-mono font-bold text-[11px]">
+                              #{q.question_order}
+                            </span>
+                            <span className="font-bold text-teal-800">{q.subject}</span>
+                            {q.topic && <span className="text-slate-400">· {q.topic}</span>}
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-black text-[11px]">
+                              Cevap: {q.correct_option}
+                            </span>
+                            {q.asset_metadata?.image_path && (
+                              <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 font-semibold text-[10px] inline-flex items-center gap-1">
+                                <ImageIcon className="w-3 h-3" />
+                                Görselli
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-slate-600 truncate mt-1">
+                            {q.question_text || '(Görsel tabanlı soru)'}
+                          </p>
+                        </div>
                       </div>
-                      <p className="text-slate-600 truncate mt-1">
-                        {q.question_text || '(Görsel tabanlı soru)'}
-                      </p>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void openEditQuestionModal(q)}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold inline-flex items-center gap-1"
+                        >
+                          <Edit3 className="w-3 h-3" />
+                          <span>Düzenle</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await deleteAdminQuestion(
+                              q.id,
+                              selectedVersionId
+                                ? { versionId: selectedVersionId, examTrack: qTrackFilter }
+                                : undefined
+                            );
+                            if (res.ok) {
+                              setSelectedQuestionIds((prev) => prev.filter((id) => id !== q.id));
+                            }
+                            setFeedback({
+                              type: res.ok ? 'ok' : 'err',
+                              text: res.ok
+                                ? `Soru #${q.question_order} silindi ve kalan sorular yeniden sıralandı.`
+                                : res.error || 'Soru silinemedi.',
+                            });
+                            await refreshData();
+                          }}
+                          className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
+                          title="Soruyu sil"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => void openEditQuestionModal(q)}
-                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold inline-flex items-center gap-1"
-                      >
-                        <Edit3 className="w-3 h-3" />
-                        <span>Düzenle</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await deleteAdminQuestion(q.id);
-                          await refreshData();
-                        }}
-                        className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
-                        title="Soruyu sil"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
@@ -2070,6 +2341,110 @@ export const AdminDenemeSinaviTab: React.FC = () => {
                 className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold disabled:opacity-50"
               >
                 Onayla & Sıfırla
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Modal for Deleting an Exam, Bulk Questions, or Clearing Track Questions */}
+      {deleteConfirmAction && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-rose-200 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="text-base font-extrabold text-slate-900">
+                  {deleteConfirmAction.kind === 'exam'
+                    ? 'Deneme Sınavını Sil'
+                    : deleteConfirmAction.kind === 'bulk_questions'
+                      ? `Seçili ${deleteConfirmAction.questionIds.length} Soruyu Sil`
+                      : 'Alanı Temizle (Tümünü Sil)'}
+                </h3>
+
+                {deleteConfirmAction.kind !== 'exam' && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800">
+                      Alan: {formatExamTrackLabel(deleteConfirmAction.track)}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded ${
+                        deleteConfirmAction.isPublished
+                          ? 'bg-amber-100 text-amber-900'
+                          : 'bg-teal-50 text-teal-800'
+                      }`}
+                    >
+                      Sürüm: {deleteConfirmAction.versionLabel}
+                    </span>
+                  </div>
+                )}
+
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  {deleteConfirmAction.kind === 'exam' ? (
+                    <>
+                      <strong>&ldquo;{deleteConfirmAction.title}&rdquo;</strong> deneme sınavı ve
+                      ona bağlı tüm seans, soru, cevap anahtarı, başvuru ve sonuç kayıtları kalıcı
+                      olarak silinecektir. Bu işlem geri alınamaz.
+                    </>
+                  ) : deleteConfirmAction.kind === 'bulk_questions' ? (
+                    <>
+                      <strong>{formatExamTrackLabel(deleteConfirmAction.track)}</strong> alanındaki
+                      seçili <strong>{deleteConfirmAction.questionIds.length} soru</strong>, şıkları
+                      ve cevap anahtarları kalıcı olarak silinecektir. Kalan sorular 1&apos;den
+                      başlayarak otomatik yeniden numaralandırılır.
+                    </>
+                  ) : (
+                    <>
+                      <strong>{formatExamTrackLabel(deleteConfirmAction.track)}</strong> alanına ait
+                      aktif sürümdeki tüm <strong>{deleteConfirmAction.count} soru</strong>, şıkları
+                      ve cevap anahtarı kalıcı olarak temizlenecektir. Diğer sınav alanlarının
+                      sorularına dokunulmaz.
+                    </>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            {deleteConfirmAction.kind !== 'exam' && deleteConfirmAction.isPublished && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <p className="leading-relaxed">
+                  <strong>Dikkat — Yayındaki Sürüm (PUBLISHED):</strong> Seçili sürüm şu anda
+                  öğrencilere açık durumdadır. Bu silme işlemi canlı sınav kitapçığını doğrudan
+                  etkiler ve geri alınamaz.
+                </p>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={executingDelete}
+                onClick={() => setDeleteConfirmAction(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                Vazgeç
+              </button>
+              <button
+                type="button"
+                disabled={executingDelete}
+                onClick={() => void handleConfirmDeleteAction()}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
+              >
+                {executingDelete ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {deleteConfirmAction.kind === 'exam'
+                    ? 'Evet, Denemeyi Sil'
+                    : deleteConfirmAction.kind === 'bulk_questions'
+                      ? `Evet, ${deleteConfirmAction.questionIds.length} Soruyu Sil`
+                      : `Evet, ${deleteConfirmAction.count} Soruyu Temizle`}
+                </span>
               </button>
             </div>
           </div>
